@@ -2,6 +2,9 @@
 
 Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API and GW2 Wiki tools. FastAPI backend, plain HTML/JS frontend, SQLite cache, one Docker image behind a Cloudflare Tunnel. Live at gw2wayfinder.com, deployed from main.
 
+> [!NOTE]
+> Hooks in [.claude/settings.json](.claude/settings.json) enforce part of these rules: [guard.py](.claude/hooks/guard.py) blocks `.env` reads and non-conventional commits and asks before pushes and GitHub writes; [checks-before-push.sh](.claude/hooks/checks-before-push.sh) runs the CI checks before every push.
+
 ## Hard constraints
 
 - No accounts, no stored PII.
@@ -11,21 +14,44 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - No third-party fonts, CDNs or hosted services; the privacy notice promises this. No Logfire or other hosted trace viewers.
 - KISS everywhere.
 
+## Secrets and privacy
+
+- Never read or print `.env`. Use keys through `uv run --env-file .env ...`. Check presence with booleans, never values.
+- With real account data, print shapes or aliases only, never real account or character names.
+- Keep the maintainer's name off the site and docs. LICENSE is the only exception.
+
+## Writing
+
+- Keep all text plain and concise: code, comments, docs, commit messages, replies. No punchy statements or clever comma-chained phrasing.
+- Comment only non-obvious things, briefly. Avoid verbosity in code too.
+- The README documents the project for its users. No dev notes or plans.
+- Diagrams use mermaid. Notes and warnings in markdown use GitHub callouts (`> [!NOTE]`, `> [!WARNING]`, `> [!IMPORTANT]`).
+- Answer confirmation questions ("is X done?") with yes/no plus where. No background unless asked.
+
+## Git and GitHub
+
+- Repo: bucsai/gw2-wayfinder. Agreed goals, plans and the backlog live in issues (`gh issue list`).
+- Conventional commits with a scope: `type(scope): summary`. One logical change per commit. Commit freely.
+- Ask before every `git push`, and before creating, editing, closing or commenting on issues and PRs. One approval covers one action.
+- Issue work: branch with `gh issue develop N --base main --checkout`. One branch per reviewable change; an issue can have several (pass `--name`). Commits reference the issue with `Refs #N`.
+- Issue work goes through PRs; the maintainer merges. `Closes #N` in the last PR for an issue, `Refs #N` in earlier ones.
+- Tiny chores (typo, docs tweak) may go straight to main.
+- Labels: only existing ones (default GitHub set plus `low priority`), usually one type label plus `low priority` when it applies. Label PRs like their issue. Ask before creating a label.
+- After a push, don't watch or poll CI. The maintainer reports failures.
+- Main ruleset blocks force pushes and deletion only. Head branches are auto-deleted on merge, so afterwards run `git switch main && git pull --prune` and delete the local branch. CI runs on pushes to main and on PRs.
+
 ## Running and checks
 
 - Local run is Docker only, via compose profiles. Both share the cache volume and never run at the same time. `down` needs the profile too.
   - dev: `docker compose --profile dev up --build --watch` (tracing on, Jaeger UI at 127.0.0.1:16686)
   - prod: `docker compose --profile prod up -d --build` (tunnel, no tracing)
-- uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`. A hook runs these before every push.
+- uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
 - Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger.
 - `.env` holds secrets only (`ANTHROPIC_API_KEY`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
 - Limits in `app/sessions.py` and `app/tools/public.py` are at their targets. Revisit only based on real use.
 
-## Repo
+## Deployment
 
-- GitHub: bucsai/gw2-wayfinder. The backlog lives in issues (`gh issue list`).
-- Labels: the default GitHub set plus `low priority`.
-- Main ruleset blocks force pushes and deletion only. Head branches are auto-deleted on merge. CI runs on pushes to main and on PRs.
 - Cloudflare (dashboard managed): tunnel routes apex and www to `app:8000`, www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
 - ArenaNet notice lives in the site footer and the README Legal section. No "unofficial fansite" in title or h1.
 - Privacy contact is GitHub issues.
