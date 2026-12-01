@@ -13,7 +13,7 @@ A web-based Guild Wars 2 assistant at [gw2wayfinder.com](https://gw2wayfinder.co
 
 - You need a read-only GW2 API key. Create one at [account.arena.net/applications](https://account.arena.net/applications).
 - The key stays in your browser. It is kept for the browser session, or on your device if you choose "Remember my key".
-- The server keeps chats in memory for up to one hour. Only if you opt in, it keeps them for 30 days to improve the answers, with names replaced and emails and keys removed.
+- The server keeps chats in memory for up to one hour. Only if you opt in, it keeps them for 30 days, so you can open them again and to improve the answers, with names replaced and emails and keys removed.
 - Account, character and guild names are replaced with aliases (such as `Character_A`) before anything is sent to the AI model. Real names are put back into the answer you see.
 - The API key is never sent to the AI model.
 - Messages, with names replaced, are processed by Anthropic. The site is served through Cloudflare.
@@ -53,7 +53,9 @@ Tools that need a permission the key lacks are hidden from the agent. A few more
 - The chat id is kept per browser tab, so a reload or a visit to the privacy page restores the chat while the server still has it.
 - Wiki results are cached without expiry. Wiki requests run one at a time, at most one per second, and stop for a while when the wiki is busy.
 - Usage limits per API key, in any 10 minutes: at most 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
-- Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Chats get a random id that is not linked to the key. Rows are deleted after 30 days.
+- Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Rows are deleted after 30 days.
+- Kept answers store a user ID: an HMAC of the GW2 account ID with `USER_ID_SECRET`. It is the same for all keys of an account and can't be linked to the account without the secret.
+- The Chats menu lists the user's kept chats by their first message. Opening one shows it and loads its messages as the model's history, so no old chat reaches the model unless the user opens it. The menu also starts a new chat and deletes all kept chats.
 - Kept answers get 👍/👎 buttons. A rating is stored on the answer's row and can only be set from the chat that row belongs to.
 
 ## Running it yourself
@@ -67,6 +69,7 @@ Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; t
 | Variable | Set in | Description |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | `.env` | Anthropic API key |
+| `USER_ID_SECRET` | `.env` | Random secret for user IDs, such as the output of `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Changing it hides existing kept chats from their users. |
 | `CLOUDFLARE_TUNNEL_TOKEN` | `.env` | Cloudflare Tunnel token, `public` profile only |
 | `GW2_TEST_API_KEY` | `.env` | GW2 API key for the live tests |
 | `WAYFINDER_MODEL` | default `anthropic:claude-haiku-5-5` | Pydantic AI model name |

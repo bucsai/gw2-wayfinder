@@ -13,7 +13,7 @@
   <header>
     <h1><a href="/" class="home"><img src="logo.svg" alt="">GW2 Wayfinder</a></h1>
     <div class="actions">
-      <details id="keys" hidden>
+      <details id="keys" class="dropdown" hidden>
         <summary>Manage keys</summary>
         <div class="menu">
           <ul id="key-list"></ul>
@@ -57,18 +57,21 @@
         It is written to disk only if you choose to keep it, see below.</li>
     </ul>
 
-    <h3 id="transcripts">Keeping your chat to improve Wayfinder</h3>
+    <h3 id="transcripts">Keeping your chats</h3>
     <ul>
-      <li>This is off unless you select "Help improve Wayfinder" under the message box. Only answers given while it is
+      <li>This is off unless you select "Keep my chats" under the message box. Only answers given while it is
         selected are kept.</li>
       <li>What is kept is what the AI model saw: your messages and the account data the assistant looked up, with
         account, character and guild names replaced by aliases. Email addresses and API keys in your messages are
         removed. Real names, your key and your IP address are not kept.</li>
       <li>Also kept: the answer, which lookups were used, how long it took, how many tokens it used, and your 👍 or 👎
         rating if you give one.</li>
-      <li>Each chat gets a random ID that is not linked to your key or account name.</li>
-      <li>Kept chats are used only to review and improve Wayfinder's answers. They are not shared and are deleted
-        after 30 days.</li>
+      <li>Kept chats are linked to a code computed from your GW2 account ID with a secret that only the server has. The
+        code is the same for all keys of your account, so your kept chats are listed under "Chats" with any of them. It
+        cannot be turned back into your account ID or name.</li>
+      <li>Kept chats are used to show them to you under "Chats", so you can read and continue them, and to review and
+        improve Wayfinder's answers. They are not shared and are deleted after 30 days.</li>
+      <li>You can delete all your kept chats at any time with "Delete all kept chats" under "Chats".</li>
     </ul>
 
     <h3>Other data</h3>
