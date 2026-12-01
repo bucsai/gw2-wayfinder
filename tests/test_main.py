@@ -11,6 +11,7 @@ from app import config
 from app.gw2 import BASE_URL
 from app.sessions import user_id
 from app.transcripts import Record
+from tests import test_agent
 from tests.test_agent import KEY, REAL_NAMES, gw2_api
 
 
@@ -242,6 +243,31 @@ def test_history_includes_ratings_of_kept_answers(client):
     assert answers() == [{"role": "assistant", "transcript": kept, "rating": "up"}]
     post(client, "/api/chats/delete", session_id)
     assert answers() == []
+
+
+def test_aliases_stay_when_characters_change(client, monkeypatch):
+    def new_session() -> tuple[dict[str, str], str]:
+        session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+        session = client.app.state.sessions.sessions[session_id]
+        return session.pseudo.to_real, session_id
+
+    to_real, session_id = new_session()
+    assert to_real["Character_B"] == "Bob Stone"
+    say(client, session_id, "kept")
+    stored = client.app.state.transcripts.db.execute("SELECT name_hash, alias FROM aliases").fetchall()
+    assert len(stored) == 3 and not any(name in repr(stored) for name in REAL_NAMES)
+
+    # Zoe was deleted and Ann is new: Bob keeps his alias and Ann gets the next free one.
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/characters", ["Ann", "Bob Stone"])
+    to_real, session_id = new_session()
+    assert {a: r for a, r in to_real.items() if a.startswith("Character")} == {
+        "Character_B": "Bob Stone",
+        "Character_C": "Ann",
+    }
+
+    post(client, "/api/chats/delete", session_id)
+    to_real, _ = new_session()
+    assert to_real["Character_A"] == "Ann"
 
 
 def test_chats_of_other_users_cannot_be_opened(client):

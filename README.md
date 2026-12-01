@@ -55,6 +55,7 @@ Tools that need a permission the key lacks are hidden from the agent. A few more
 - Usage limits per API key, in any 10 minutes: at most 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
 - Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Rows are deleted after 30 days.
 - Kept answers store a user ID: an HMAC of the GW2 account ID with `USER_ID_SECRET`. It is the same for all keys of an account and can't be linked to the account without the secret.
+- Users with kept chats also have their character and guild aliases stored as an HMAC of user ID, kind and name with `USER_ID_SECRET`, plus the alias. New sessions reuse them and give new names the next free alias, so aliases in reopened chats don't shift when characters are deleted. A renamed character gets a new alias. Stored aliases are deleted with the user's kept chats, or once none are left.
 - The Chats menu lists the user's kept chats by their first message. Opening one shows it and loads its messages as the model's history, so no old chat reaches the model unless the user opens it. The menu also starts a new chat and deletes all kept chats.
 - Kept answers get 👍/👎 buttons. A rating is stored on the answer's row and can only be set from the chat that row belongs to.
 
