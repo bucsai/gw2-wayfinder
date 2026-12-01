@@ -1,22 +1,26 @@
-# Modes, chosen with a profile; dev and prod share the data volume. See Modes in the README.
-#   docker compose --profile dev up --build --watch   app with tracing to Jaeger, code changes synced in
-#   docker compose --profile prod up -d --build       app behind the Cloudflare Tunnel, no tracing
-#   docker compose --profile review up -d             transcript viewer, next to either mode
-
-x-app: &app
-  environment:
-    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-  volumes:
-    - wayfinder-data:/data
-  ports:
-    - "127.0.0.1:8000:8000"
+# The app always runs; profiles add services to it. See Modes in the README.
+#   docker compose up --build --watch              app, rebuilt on code changes
+#   docker compose --profile public up -d --build  app and the Cloudflare Tunnel
+#   docker compose --profile debug up -d --build   app and Datasette over the transcripts
 
 services:
   app:
-    <<: *app
     build: .
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+    volumes:
+      - wayfinder-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
-    profiles: [prod]
+    develop:
+      watch:
+        - action: rebuild
+          path: ./app
+        - action: rebuild
+          path: ./static
+        - action: rebuild
+          path: uv.lock
 
   tunnel:
     image: cloudflare/cloudflared:2026.10.7
@@ -26,42 +30,11 @@ services:
     depends_on:
       - app
     restart: unless-stopped
-    profiles: [prod]
+    profiles: [public]
 
-  app-dev:
-    <<: *app
-    build:
-      context: .
-      target: dev
-    environment:
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
-      WAYFINDER_TRACING: "1"
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
-    depends_on:
-      - jaeger
-    develop:
-      watch:
-        - action: sync+restart
-          path: ./app
-          target: /app/app
-        - action: sync
-          path: ./static
-          target: /app/static
-        - action: rebuild
-          path: uv.lock
-    profiles: [dev]
-
-  # Trace viewer, see Modes in the README.
-  jaeger:
-    image: jaegertracing/jaeger:2.22.0
-    ports:
-      - "127.0.0.1:16686:16686"
-    profiles: [dev]
-
-  # Transcript viewer, see Modes in the README. Start it only while reviewing.
   # The volume is writable only so SQLite can create its WAL index; Datasette reads with mode=ro connections.
   # Same uid as the app, so files SQLite creates stay usable by the app.
-  review:
+  datasette:
     image: datasetteproject/datasette:0.65.6
     command: datasette /data/transcripts.db --metadata /review/metadata.yml --host 0.0.0.0 --port 8001
     user: "1000:1000"
@@ -70,11 +43,11 @@ services:
       - ./review:/review:ro
     ports:
       - "127.0.0.1:8001:8001"
-    networks: [review]  # not on the default network, so the tunnel cannot reach it
-    profiles: [review]
+    networks: [datasette]  # not on the default network, so the tunnel cannot reach it
+    profiles: [debug]
 
 volumes:
   wayfinder-data:
 
 networks:
-  review:
+  datasette:

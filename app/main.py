@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ContentFilterError, UsageLimitExceeded
 
-from app import agent, config, tracing
+from app import agent, config
 from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import SessionStore, load_session, transcript
@@ -32,8 +32,6 @@ SECURITY_HEADERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if config.TRACING:
-        tracing.setup()
     with Cache(config.DATA_DIR / "cache.db") as cache, Transcripts(config.DATA_DIR / "transcripts.db") as transcripts:
         purge = asyncio.create_task(_purge_daily(transcripts))
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": config.USER_AGENT}) as http:

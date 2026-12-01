@@ -62,30 +62,28 @@ You need Docker, and [uv](https://docs.astral.sh/uv/) for the checks.
 
 ### Setup
 
-Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; the other settings have defaults in [app/config.py](app/config.py), and the compose file sets them per mode.
+Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; the other settings have defaults in [app/config.py](app/config.py).
 
 | Variable | Set in | Description |
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | `.env` | Anthropic API key |
-| `CLOUDFLARE_TUNNEL_TOKEN` | `.env` | Cloudflare Tunnel token, prod only |
+| `CLOUDFLARE_TUNNEL_TOKEN` | `.env` | Cloudflare Tunnel token, `public` profile only |
 | `GW2_TEST_API_KEY` | `.env` | GW2 API key for the live tests |
 | `WAYFINDER_MODEL` | default `anthropic:claude-haiku-5-5` | Pydantic AI model name |
 | `WAYFINDER_DATA_DIR` | Dockerfile: `/data` | Directory of the SQLite cache and transcripts |
-| `WAYFINDER_TRACING` | `1` in the dev profile | `1` sends traces to `OTEL_EXPORTER_OTLP_ENDPOINT` |
 
 ### Modes
 
-Each mode is a compose profile. Stop it with the same profile, such as `docker compose --profile dev down`; a plain `down` leaves its containers running.
+The app always runs. Compose profiles add services to it and can be combined, such as `--profile public --profile debug`. Stop with the same profiles, such as `docker compose --profile public down`; a plain `down` leaves the profile's containers running.
 
 | Profile | Start | What runs | Open |
 | --- | --- | --- | --- |
-| `dev` | `docker compose --profile dev up --build --watch` | App with tracing, and Jaeger. Code changes are synced into the container. | App: http://127.0.0.1:8000<br>Traces: http://127.0.0.1:16686 |
-| `prod` | `docker compose --profile prod up -d --build` | App behind the Cloudflare Tunnel, no tracing | http://127.0.0.1:8000 |
-| `review` | `docker compose --profile review up -d` | [Datasette](https://datasette.io) over the transcripts, next to `dev` or `prod`. Start it only while reviewing. | http://127.0.0.1:8001 |
+| none | `docker compose up --build --watch` | App. `--watch` rebuilds it on code changes. | http://127.0.0.1:8000 |
+| `public` | `docker compose --profile public up -d --build` | Exposes the app through the Cloudflare Tunnel. | https://gw2wayfinder.com |
+| `debug` | `docker compose --profile debug up -d --build` | [Datasette](https://datasette.io) over the transcripts. Use it only while reviewing. | http://127.0.0.1:8001 |
 
-- `dev` and `prod` share the data volume with the cache and transcripts, so run one at a time. `down -v` deletes the volume.
-- Prod needs a Cloudflare Tunnel: put its token in `.env` and route the public hostname to `http://app:8000`.
-- Traces show prompts, tool calls with results, tokens and timing. They hold aliases and never the key, but still account data, so tracing stays out of prod.
+- The data volume holds the cache and transcripts. `down -v` deletes it.
+- The `public` profile needs a Cloudflare Tunnel: put its token in `.env` and route the public hostname to `http://app:8000`.
 - Datasette has facets for rating, error, model and tools, and two saved queries: newest answers (filter by rating or text) and one chat in order. It runs on its own network, out of the tunnel's reach. On a remote host, use `ssh -L 8001:127.0.0.1:8001 <host>`.
 - The volume is writable for Datasette only so SQLite can create its WAL index; Datasette reads with read-only connections and has no write plugins.
 
