@@ -7,9 +7,10 @@ throttling responses pause all requests.
 """
 
 import asyncio
+import base64
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from html.parser import HTMLParser
 from typing import Any
 
@@ -19,6 +20,8 @@ from app.cache import MISS, Cache
 from app.config import USER_AGENT
 
 API_URL = "https://wiki.guildwars2.com/api.php"
+IMAGES_URL = "https://wiki.guildwars2.com/images/"
+IMAGE_TYPES = {"image/png", "image/jpeg"}
 MIN_INTERVAL = 1.0
 MAX_PAGE_CHARS = 8000
 
@@ -38,16 +41,37 @@ class WikiClient:
 
     async def search(self, query: str, on_fetch: Callable[[], None] | None = None) -> list[dict]:
         params = {"action": "query", "list": "search", "srsearch": query, "srlimit": "5", "srprop": "snippet"}
-        return await self._cached(f"wiki:search:{query.strip().lower()}", params, _parse_search, on_fetch)
+        return await self._cached(
+            f"wiki:search:{query.strip().lower()}", lambda: self._parsed(params, _parse_search), on_fetch
+        )
 
     async def page(self, title: str, on_fetch: Callable[[], None] | None = None) -> dict | None:
         """Return {title, ids, text} for a page, or None if it does not exist."""
         title = title.strip().replace("_", " ")
         title = title[:1].upper() + title[1:]
         params = {"action": "parse", "page": title, "prop": "text|wikitext", "redirects": "1"}
-        return await self._cached(f"wiki:page:{title}", params, _parse_page, on_fetch)
+        return await self._cached(f"wiki:page:{title}", lambda: self._parsed(params, _parse_page), on_fetch)
 
-    async def _cached(self, key: str, params: dict, parse: Callable, on_fetch: Callable[[], None] | None) -> Any:
+    async def image(self, file: str) -> dict | None:
+        """Return {type, data} with base64 data for a wiki file, or None if it does not exist."""
+        return await self._cached(f"wiki:image:{file}", lambda: self._image(file), None)
+
+    async def _parsed(self, params: dict, parse: Callable) -> Any:
+        return parse(await self._request(params))
+
+    async def _image(self, file: str) -> dict | None:
+        data = await self._request({"action": "query", "titles": f"File:{file}", "prop": "imageinfo", "iiprop": "url"})
+        pages = data.get("query", {}).get("pages") or [{}]
+        url = (pages[0].get("imageinfo") or [{}])[0].get("url", "")
+        if not url.startswith(IMAGES_URL):
+            return None
+        response = await self._get(url)
+        media_type = response.headers.get("content-type", "").split(";")[0].strip()
+        if media_type not in IMAGE_TYPES:
+            return None
+        return {"type": media_type, "data": base64.b64encode(response.content).decode()}
+
+    async def _cached(self, key: str, load: Callable[[], Awaitable[Any]], on_fetch: Callable[[], None] | None) -> Any:
         value = self.cache.get(key)
         if value is not MISS:
             return value
@@ -58,7 +82,7 @@ class WikiClient:
         future = asyncio.get_running_loop().create_future()
         self._in_flight[key] = future
         try:
-            value = parse(await self._request(params))
+            value = await load()
             self.cache.set(key, value)
             future.set_result(value)
             return value
@@ -70,29 +94,34 @@ class WikiClient:
             del self._in_flight[key]
 
     async def _request(self, params: dict) -> dict:
+        response = await self._get(API_URL, {**params, "format": "json", "formatversion": "2", "maxlag": "5"})
+        data = response.json()
+        error = data.get("error", {}).get("code")
+        if error and error != "missingtitle":
+            self._pause(response)
+            raise WikiUnavailable()
+        return data
+
+    async def _get(self, url: str, params: dict | None = None) -> httpx.Response:
         async with self._lock:
             now = time.monotonic()
             if now < self._paused_until:
                 raise WikiUnavailable()
             await asyncio.sleep(max(0.0, self._last_request + MIN_INTERVAL - now))
             try:
-                response = await self.http.get(
-                    API_URL,
-                    params={**params, "format": "json", "formatversion": "2", "maxlag": "5"},
-                    headers={"User-Agent": USER_AGENT},
-                )
+                response = await self.http.get(url, params=params, headers={"User-Agent": USER_AGENT})
             except httpx.HTTPError as e:
                 raise WikiUnavailable() from e
             finally:
                 self._last_request = time.monotonic()
-
-            data = response.json() if response.status_code == 200 else {}
-            error = data.get("error", {}).get("code")
-            if response.status_code != 200 or (error and error != "missingtitle"):
-                # Pause on any failure so a struggling wiki gets no further traffic.
-                self._paused_until = time.monotonic() + _retry_after(response)
+            if response.status_code != 200:
+                self._pause(response)
                 raise WikiUnavailable()
-            return data
+            return response
+
+    def _pause(self, response: httpx.Response) -> None:
+        """Pause on any failure so a struggling wiki gets no further traffic."""
+        self._paused_until = time.monotonic() + _retry_after(response)
 
 
 def _retry_after(response: httpx.Response) -> float:

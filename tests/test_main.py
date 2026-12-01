@@ -11,6 +11,7 @@ from app import config
 from app.gw2 import BASE_URL
 from app.sessions import user_id
 from app.transcripts import Record
+from app.wiki import API_URL as WIKI_API_URL
 from tests import test_agent
 from tests.test_agent import KEY, REAL_NAMES, gw2_api
 
@@ -382,17 +383,44 @@ def test_icons_only_come_from_the_render_service(client, monkeypatch):
 
 
 def test_icon_route_accepts_only_known_kinds_and_ids(client):
-    paths = ["/icons/guild/2.png", "/icons/item/abc.png", "/icons/item/0.png", "/icons/item/2", "/icons/item/².png"]
+    paths = ["/icons/guild/2.png", "/icons/item/abc.png", "/icons/item/0.png", "/icons/item/2", "/icons/item/Â².png"]
     paths += ["/icons/profession/2.png", "/icons/profession/warrior.png", "/icons/profession/War%20rior.png"]
     for path in paths:
         assert client.get(path).status_code == 404
 
 
-def test_profession_icons_use_names(client, monkeypatch):
-    profession = {"id": "Warrior", "icon": "https://render.guildwars2.com/file/A/1.png", "icon_big": ICON_URL}
-    monkeypatch.setitem(test_agent.RESPONSES, "/v2/professions", [profession])
-    respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
-    assert client.get("/icons/profession/Warrior.png").content == b"png"
+WIKI_ICON_URL = "https://wiki.guildwars2.com/images/a/ab/Icon.png"
+
+
+@pytest.fixture
+def professions(monkeypatch):
+    monkeypatch.setattr("app.wiki.MIN_INTERVAL", 0)
+    warrior = {"id": "Warrior", "icon_big": ICON_URL, "specializations": [4, 18]}
+    specs = [{"id": 4, "name": "Strength", "elite": False}, {"id": 18, "name": "Berserker", "elite": True}]
+    specs[1]["profession_icon_big"] = ICON_URL
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/professions", [warrior])
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/specializations", specs)
+    respx.get(ICON_URL).respond(200, content=b"api", headers={"Content-Type": "image/png"})
+    respx.get(WIKI_ICON_URL).respond(200, content=b"wiki", headers={"Content-Type": "image/png"})
+
+
+def test_profession_icons_come_from_the_wiki(client, professions):
+    info = {"query": {"pages": [{"title": "File:A.png", "imageinfo": [{"url": WIKI_ICON_URL}]}]}}
+    wiki = respx.get(WIKI_API_URL).respond(200, json=info)
+    assert client.get("/icons/profession/Warrior.png").content == b"wiki"
+    assert client.get("/icons/profession/Berserker.png").content == b"wiki"
+    assert wiki.calls[0].request.url.params["titles"] == "File:Warrior tango icon 48px.png"
+    assert wiki.calls[1].request.url.params["titles"] == "File:Berserker tango icon 48px.png"
+    # Only professions and elite specializations from the API reach the wiki.
+    assert client.get("/icons/profession/Strength.png").status_code == 404
+    assert client.get("/icons/profession/Guardian.png").status_code == 404
+    assert wiki.call_count == 2
+
+
+def test_profession_icons_fall_back_to_the_api(client, professions):
+    respx.get(WIKI_API_URL).respond(200, json={"query": {"pages": [{"title": "File:A.png", "missing": True}]}})
+    assert client.get("/icons/profession/Warrior.png").content == b"api"
+    assert client.get("/icons/profession/Berserker.png").content == b"api"
 
 
 def test_discipline_icons_use_crafting_station_files(client, monkeypatch):
@@ -406,3 +434,10 @@ def test_coin_icons(client, monkeypatch):
     respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
     assert client.get("/icons/coin/gold.png").content == b"png"
     assert client.get("/icons/coin/platinum.png").status_code == 404
+
+
+def test_profession_icons_retry_the_wiki_later(client, professions):
+    respx.get(WIKI_API_URL).respond(503)
+    assert client.get("/icons/profession/Warrior.png").content == b"api"
+    cache = client.app.state.gw2.cache  # type: ignore[attr-defined]
+    assert cache.db.execute("SELECT expires_at FROM cache WHERE key = 'icon:profession/Warrior'").fetchone()[0]
