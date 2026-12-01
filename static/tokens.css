@@ -73,12 +73,14 @@
   --grain-blend: multiply;
   --grain-opacity: 0.35;
   --logo-filter: drop-shadow(0 0 0.6px rgb(60 30 0)) drop-shadow(0 0 0.6px rgb(60 30 0)) drop-shadow(0 1px 3px rgb(120 70 0 / 0.5));
+  --rating-filter: grayscale(1) brightness(0.6);
 }
 
 :root[data-theme=dark] {
   --grain-blend: screen;
   --grain-opacity: 0.08;
   --logo-filter: drop-shadow(0 0 6px var(--glow));
+  --rating-filter: grayscale(1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -86,5 +88,6 @@
     --grain-blend: screen;
     --grain-opacity: 0.08;
     --logo-filter: drop-shadow(0 0 6px var(--glow));
+    --rating-filter: grayscale(1);
   }
 }

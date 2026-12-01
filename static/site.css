@@ -210,9 +210,9 @@ button.link:hover { color: var(--accent); }
 .dropdown { position: relative; }
 
 .dropdown summary {
-  font: 0.85rem var(--display);
+  font: 600 0.85rem var(--display);
   letter-spacing: 0.06em;
-  color: var(--muted);
+  color: var(--fg);
   cursor: pointer;
   list-style: none;
   white-space: nowrap;
