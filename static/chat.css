@@ -8,7 +8,8 @@
 
 #messages { display: flex; flex-direction: column; gap: 18px; }
 
-.message { overflow-wrap: anywhere; }
+/* break-word, not anywhere: anywhere lets table columns shrink below a word and split it. */
+.message { overflow-wrap: break-word; }
 
 .message.user {
   align-self: flex-end;
