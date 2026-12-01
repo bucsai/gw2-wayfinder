@@ -38,8 +38,7 @@ def parse_id(kind: str, raw: str) -> int | str | None:
 
 async def icon(gw2: GW2Client, wiki: WikiClient, kind: str, id_: int | str) -> tuple[bytes, str] | None:
     """Return (image, media type) for a game object's icon, or None."""
-    # Profession icons have their own key, so single-colored icons cached before the wiki ones are not served.
-    key = f"icon:wiki-profession/{id_}" if kind == "profession" else f"icon:{kind}/{id_}"
+    key = f"icon:{kind}/{id_}"
     value = gw2.cache.get(key)
     if value is MISS:
         if kind == "profession":

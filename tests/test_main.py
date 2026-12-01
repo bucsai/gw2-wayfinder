@@ -440,4 +440,4 @@ def test_profession_icons_retry_the_wiki_later(client, professions):
     respx.get(WIKI_API_URL).respond(503)
     assert client.get("/icons/profession/Warrior.png").content == b"api"
     cache = client.app.state.gw2.cache  # type: ignore[attr-defined]
-    assert cache.db.execute("SELECT expires_at FROM cache WHERE key = 'icon:wiki-profession/Warrior'").fetchone()[0]
+    assert cache.db.execute("SELECT expires_at FROM cache WHERE key = 'icon:profession/Warrior'").fetchone()[0]
