@@ -31,6 +31,8 @@ ARGS = {
     "get_prices": {"ids": [19976]},
     "get_recipes": {"item_id": 19684},
     "get_achievements": {"ids": [1]},
+    "get_specializations": {"ids": [75]},
+    "get_skills": {"ids": [5503]},
 }
 SKIP = {"wiki_search", "wiki_page"}  # keep wiki traffic out of tests
 

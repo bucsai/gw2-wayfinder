@@ -45,12 +45,13 @@ flowchart LR
 The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for:
 
 - Account: overview, characters, character gear and build, wallet, item search across storage, Trading Post orders, achievements, Wizard's Vault, weekly clears
-- Game data: items, Trading Post prices, recipes, achievements
+- Game data: items, Trading Post prices, recipes, achievements, specializations with their traits, skills
 - Wiki: search and page reading
 
 Tools that need a permission the key lacks are hidden from the agent. A few more details:
 
 - The chat id is kept per browser tab, so a reload or a visit to the privacy page restores the chat while the server still has it.
+- Answers can show item, currency, skill, trait, specialization, profession, crafting discipline and coin icons. The browser loads them from `/icons/{kind}/{id}.png`. The server looks up the icon URL in the GW2 API, fetches the image from render.guildwars2.com once, keeps it in the cache and serves it with a one-year `Cache-Control`. Unknown ids and failed fetches are retried after a day.
 - Wiki results are cached without expiry. Wiki requests run one at a time, at most one per second, and stop for a while when the wiki is busy.
 - Usage limits per API key, in any 10 minutes: at most 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
 - Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Rows are deleted after 30 days.

@@ -6,6 +6,7 @@ from app.tools import PRICE_TTL, STATIC_TTL, Deps, after_fees, clean, coins, ite
 
 WIKI_FETCHES_PER_RUN = 3
 WIKI_FETCHES_PER_SESSION = 20
+TIERS = {1: "Adept", 2: "Master", 3: "Grandmaster"}
 
 
 class WikiLimitReached(Exception):
@@ -114,6 +115,62 @@ async def get_achievements(ctx: RunContext[Deps], ids: list[int]) -> dict:
             }
             for a in achievements.values()
         ]
+    }
+
+
+@tool()
+async def get_specializations(ctx: RunContext[Deps], ids: list[int]) -> dict:
+    """Get specializations by id with their minor and major traits. A specialization's wiki page gives its id."""
+    gw2 = ctx.deps.gw2
+    specs = await gw2.get_many("/specializations", ids, STATIC_TTL)
+    traits = await gw2.get_many(
+        "/traits", [t for s in specs.values() for t in s["minor_traits"] + s["major_traits"]], STATIC_TTL
+    )
+
+    def trait(id_: int) -> dict:
+        t = traits.get(id_, {})
+        return {
+            "id": id_,
+            "name": t.get("name"),
+            "tier": TIERS.get(t.get("tier", 0)),
+            "description": clean(t.get("description")),
+        }
+
+    return {
+        "specializations": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "profession": s["profession"],
+                "elite": s["elite"],
+                "minor_traits": [trait(t) for t in s["minor_traits"]],
+                "major_traits": [trait(t) for t in s["major_traits"]],
+            }
+            for s in specs.values()
+        ],
+        "unknown_ids": [i for i in ids if i not in specs],
+    }
+
+
+@tool()
+async def get_skills(ctx: RunContext[Deps], ids: list[int]) -> dict:
+    """Get skills by id: description, slot, weapon, professions and recharge in seconds. A skill's wiki page gives
+    its id."""
+    skills = await ctx.deps.gw2.get_many("/skills", ids, STATIC_TTL)
+    return {
+        "skills": [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "description": clean(s.get("description")),
+                "slot": s.get("slot"),
+                "weapon_type": s.get("weapon_type"),
+                "professions": s.get("professions", []),
+                "recharge": next((f["value"] for f in s.get("facts", []) if f.get("type") == "Recharge"), None),
+            }
+            for s in skills.values()
+        ],
+        "unknown_ids": [i for i in ids if i not in skills],
     }
 
 
