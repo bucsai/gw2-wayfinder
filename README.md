@@ -24,13 +24,19 @@ The full privacy notice is at [gw2wayfinder.com/privacy.html](https://gw2wayfind
 
 ```mermaid
 flowchart LR
-    Browser -- key + message --> Server
-    Server -- aliases only --> Model[Claude Haiku]
-    Model -- tool calls --> Server
-    Server -- key --> GW2[GW2 API]
-    Server --> Wiki[GW2 Wiki]
-    Server -- answer with real names --> Browser
-    Server --- Cache[(SQLite cache<br>public data only)]
+    Browser <-- "key + message<br>answer with real names" --> Tunnel
+    subgraph Docker
+        Tunnel[cloudflared] <-- HTTP --> App
+        App --- Cache[(SQLite cache<br>public data only)]
+    end
+    subgraph External services
+        Model([Claude Haiku])
+        GW2([GW2 API])
+        Wiki([GW2 Wiki])
+    end
+    App <-- "aliases only<br>tool calls" --> Model
+    App -- key --> GW2
+    App --> Wiki
 ```
 
 The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for:
