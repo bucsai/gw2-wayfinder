@@ -1,6 +1,7 @@
 # Two modes, chosen with a profile; both use the same cache volume. See Running in the README.
 #   docker compose --profile dev up --build --watch   app with tracing to Jaeger, code changes synced in
 #   docker compose --profile prod up -d --build       app behind the Cloudflare Tunnel, no tracing
+#   docker compose --profile review up -d             transcript viewer, next to either mode
 
 x-app: &app
   environment:
@@ -57,5 +58,23 @@ services:
       - "127.0.0.1:16686:16686"
     profiles: [dev]
 
+  # Transcript viewer, see Reviewing transcripts in the README. Start it only while reviewing.
+  # The volume is writable only so SQLite can create its WAL index; Datasette reads with mode=ro connections.
+  # Same uid as the app, so files SQLite creates stay usable by the app.
+  review:
+    image: datasetteproject/datasette:0.65.6
+    command: datasette /data/transcripts.db --metadata /review/metadata.yml --host 0.0.0.0 --port 8001
+    user: "1000:1000"
+    volumes:
+      - wayfinder-data:/data
+      - ./review:/review:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks: [review]  # not on the default network, so the tunnel cannot reach it
+    profiles: [review]
+
 volumes:
   wayfinder-data:
+
+networks:
+  review:
