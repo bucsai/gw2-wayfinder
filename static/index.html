@@ -4,12 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GW2 Wayfinder</title>
-  <meta name="theme-color" content="#ece2cc">
+  <meta name="theme-color" content="#e9dcc0">
   <link rel="icon" href="logo.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <script src="site.js"></script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="chat.css">
+  <script src="theme.js"></script>
+  <script src="storage.js" defer></script>
+  <script src="menus.js" defer></script>
   <script src="vendor/marked.min.js" defer></script>
   <script src="vendor/purify.min.js" defer></script>
+  <script src="answer.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -17,7 +22,7 @@
   <script src="header.js"></script>
 
   <main>
-    <form id="key-form">
+    <form id="key-form" class="panel">
       <p>Wayfinder answers questions about Guild Wars 2 and your account. It needs a read-only GW2 API key.</p>
       <p>Create one at <a href="https://account.arena.net/applications" target="_blank" rel="noopener">account.arena.net/applications</a>.
         Select the permissions you want Wayfinder to use, for example account, characters, inventories, wallet and progression.</p>
@@ -25,7 +30,7 @@
       <input id="key" type="password" autocomplete="off" required>
       <label class="check"><input id="remember" type="checkbox"> Remember this key on this device</label>
       <div class="buttons">
-        <button type="submit">Start</button>
+        <button type="submit" class="button">Start</button>
         <a id="cancel-add" href="/" hidden>Cancel</a>
       </div>
       <p class="note">Your key stays in your browser and is sent only to this server, which uses it to read your account from the GW2 API.
@@ -38,7 +43,7 @@
       <p id="status" class="note" hidden></p>
       <form id="chat-form">
         <textarea id="message" rows="2" maxlength="2000" placeholder="Ask about the game or your account" required></textarea>
-        <button type="submit">Send</button>
+        <button type="submit" class="button">Send</button>
         <label class="check"><input id="record" type="checkbox"><span>Keep my chats for 30 days, to find them under Chats and to help
           improve Wayfinder (<a href="privacy.html#transcripts">what is kept</a>)</span></label>
       </form>

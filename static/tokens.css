@@ -1,0 +1,102 @@
+/* Design tokens: fonts, colors, spacing, type, radii and textures. Colors follow the system theme unless theme.js sets
+   data-theme on <html>. */
+
+@font-face {
+  font-family: "Cinzel";
+  src: url("vendor/fonts/cinzel-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root { color-scheme: light dark; }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+
+:root {
+  /* Colors */
+  --bg: light-dark(#e9dcc0, #0f0e14);
+  --wash-1: light-dark(rgb(50 140 150 / 0.38), rgb(40 120 130 / 0.30));
+  --wash-2: light-dark(rgb(214 140 50 / 0.45), rgb(110 60 140 / 0.28));
+  --wash-3: light-dark(rgb(170 70 120 / 0.22), rgb(200 150 70 / 0.10));
+  --fg: light-dark(#2a2018, #ece0c8);
+  --muted: light-dark(#6f5e47, #a89a84);
+  --surface: light-dark(#f8f1e1, #1b1922);
+  --surface-2: light-dark(#efe3c6, #24212c);
+  --line: light-dark(#cdb88f, #3c3646);
+  --gold: light-dark(#9c7428, #d9b26a);
+  --gold-hi: light-dark(#c9a050, #f3d595);
+  --mote: light-dark(#b07a1c, #f3d595);
+  --glow: light-dark(rgb(214 170 80 / 0.35), rgb(240 200 110 / 0.30));
+  --accent: light-dark(#8c2a20, #a8382c);
+  --accent-hi: light-dark(#ad3b2c, #c64a3b);
+  --link: light-dark(#8c2a20, #eb9a86);
+  --on-accent: #fbf1dc;
+  --error: light-dark(#a3271f, #f08a7e);
+  /* The user's messages. The message box has the same tint on a field color that stays light in the light theme,
+     so it does not look disabled. */
+  --user-bg:
+    radial-gradient(100% 120% at 100% 0%, color-mix(in srgb, var(--wash-2) 60%, transparent), transparent 70%),
+    var(--surface-2);
+  --field: light-dark(#fbf6ea, #24212c);
+  --field-bg:
+    radial-gradient(100% 120% at 100% 0%, color-mix(in srgb, var(--wash-2) 45%, transparent), transparent 70%),
+    var(--field);
+
+  /* Type */
+  --display: "Cinzel", "Trajan Pro", Georgia, serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --text: 17px;
+  --text-sm: 0.9rem;
+  --text-xs: 0.75rem;
+
+  /* Spacing and radii */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --width: 780px;
+
+  /* Textures: our own SVG. Masks use only the alpha channel, so their color does not matter. */
+  /* Painted panel: streaky noise pushes the edges of a rectangle, a light blur softens them. */
+  --brush: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cfilter id='r' x='-5%25' y='-5%25' width='110%25' height='110%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.02 0.1' numOctaves='3' seed='4'/%3E%3CfeDisplacementMap in='SourceGraphic' scale='5'/%3E%3CfeGaussianBlur stdDeviation='0.7'/%3E%3C/filter%3E%3Crect x='5' y='5' width='390' height='190' rx='10' filter='url(%23r)'/%3E%3C/svg%3E");
+  /* The same brushed edges on the left and right only. The rectangle overflows at the top and bottom. */
+  --brush-sides: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 200' preserveAspectRatio='none'%3E%3Cfilter id='r' x='-5%25' y='-20%25' width='110%25' height='140%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.02 0.1' numOctaves='3' seed='7'/%3E%3CfeDisplacementMap in='SourceGraphic' scale='5'/%3E%3CfeGaussianBlur stdDeviation='0.7'/%3E%3C/filter%3E%3Crect x='5' y='-20' width='390' height='240' filter='url(%23r)'/%3E%3C/svg%3E");
+  /* A panel's mask: fixed-height caps for the top and bottom edges, so tall panels don't stretch them, and the sides
+     in between. */
+  --panel-mask:
+    var(--brush) top / 100% 120px no-repeat,
+    var(--brush) bottom / 100% 120px no-repeat,
+    var(--brush-sides) center / 100% calc(100% - 100px) no-repeat;
+  /* Brush stroke that tapers at both ends. */
+  --stroke: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 12' preserveAspectRatio='none'%3E%3Cfilter id='r'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.08 0.6' numOctaves='2' seed='2'/%3E%3CfeDisplacementMap in='SourceGraphic' scale='3'/%3E%3C/filter%3E%3Cpath d='M0 6 C150 3 450 3 600 6 C450 9 150 9 0 6Z' filter='url(%23r)'/%3E%3C/svg%3E");
+  /* Large blotches for the ink wash. */
+  --blotch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 600' preserveAspectRatio='none'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='4' seed='9'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23w)'/%3E%3C/svg%3E");
+  /* Paper grain. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.4 0 0 0 0 0.3 0 0 0 0.5 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+
+  /* Values that light-dark() cannot switch. Light here, dark below. */
+  --grain-blend: multiply;
+  --grain-opacity: 0.35;
+  --logo-filter: drop-shadow(0 0 0.6px rgb(60 30 0)) drop-shadow(0 0 0.6px rgb(60 30 0)) drop-shadow(0 1px 3px rgb(120 70 0 / 0.5));
+  --rating-filter: grayscale(1) brightness(0.6);
+}
+
+:root[data-theme=dark] {
+  --grain-blend: screen;
+  --grain-opacity: 0.08;
+  --logo-filter: drop-shadow(0 0 6px var(--glow));
+  --rating-filter: grayscale(1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) {
+    --grain-blend: screen;
+    --grain-opacity: 0.08;
+    --logo-filter: drop-shadow(0 0 6px var(--glow));
+    --rating-filter: grayscale(1);
+  }
+}
