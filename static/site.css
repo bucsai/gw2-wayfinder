@@ -15,7 +15,7 @@ html {
     radial-gradient(40% 50% at 30% 55%, var(--wash-1), transparent 70%),
     radial-gradient(35% 45% at 70% 45%, var(--wash-2), transparent 70%);
   background-size: min(1100px, 140vw) 360px;
-  background-position: center -120px;
+  background-position: center -170px;
   background-repeat: no-repeat;
   background-color: var(--bg);
 }
@@ -123,8 +123,8 @@ header::before {
   position: absolute;
   inset: 0 calc(50% - 50vw) -24px;
   z-index: -1;
-  backdrop-filter: blur(6px);
-  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  backdrop-filter: blur(16px);
+  background: color-mix(in srgb, var(--bg) 40%, transparent);
   mask: linear-gradient(black 55%, transparent);
 }
 
