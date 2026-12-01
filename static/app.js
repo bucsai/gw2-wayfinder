@@ -104,9 +104,37 @@ async function send(message) {
         setStatus(`Looking up ${event.tool.replaceAll("_", " ")}…`);
       } else if (event.error) {
         reply.append(errorText(event.error));
+      } else if (event.transcript) {
+        reply.after(ratingButtons(event.transcript));
       }
     }
   }
+}
+
+// 👍/👎 for a kept answer. Clicking the selected one again clears it.
+function ratingButtons(transcriptId) {
+  const div = document.createElement("div");
+  div.className = "rating";
+  for (const [value, label, title] of [["up", "👍", "Good answer"], ["down", "👎", "Bad answer"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.setAttribute("aria-pressed", "false");
+    button.addEventListener("click", async () => {
+      const rating = button.getAttribute("aria-pressed") === "true" ? null : value;
+      const response = await fetch("/api/rating", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-GW2-Key": apiKey },
+        body: JSON.stringify({ session_id: sessionId, transcript_id: transcriptId, rating }),
+      }).catch(() => null);
+      if (!response?.ok) return;
+      for (const b of div.children) b.setAttribute("aria-pressed", String(b === button && rating !== null));
+    });
+    div.append(button);
+  }
+  return div;
 }
 
 function errorText(text) {

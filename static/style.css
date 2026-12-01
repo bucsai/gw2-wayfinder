@@ -272,6 +272,20 @@ button.link:hover { color: var(--accent); }
 .message > :first-child { margin-top: 0; }
 .message > :last-child { margin-bottom: 0; }
 
+.rating { display: flex; gap: 4px; margin: -10px 0 0 18px; }
+.rating button {
+  margin: 0;
+  padding: 2px 8px;
+  font: inherit;
+  background: none;
+  border: 1px solid transparent;
+  box-shadow: none;
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+.rating button:hover { opacity: 1; }
+.rating button[aria-pressed="true"] { filter: none; opacity: 1; border-color: var(--border); }
+
 .message.user {
   align-self: flex-end;
   max-width: 85%;
