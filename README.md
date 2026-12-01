@@ -13,7 +13,7 @@ A web-based Guild Wars 2 assistant at [gw2wayfinder.com](https://gw2wayfinder.co
 
 - You need a read-only GW2 API key. Create one at [account.arena.net/applications](https://account.arena.net/applications).
 - The key stays in your browser. It is kept for the browser session, or on your device if you choose "Remember my key".
-- The server keeps chats in memory for up to one hour and never writes account data to disk.
+- The server keeps chats in memory for up to one hour. Only if you opt in, it keeps them for 30 days to improve the answers, with names replaced and emails and keys removed.
 - Account, character and guild names are replaced with aliases (such as `Character_A`) before anything is sent to the AI model. Real names are put back into the answer you see.
 - The API key is never sent to the AI model.
 - Messages, with names replaced, are processed by Anthropic. The site is served through Cloudflare.
@@ -28,6 +28,7 @@ flowchart LR
     subgraph Docker
         Tunnel[cloudflared] <-- HTTP --> App
         App --- Cache[(SQLite cache<br>public data only)]
+        App --- Transcripts[(SQLite transcripts<br>opt-in, 30 days)]
     end
     subgraph External services
         Model([Claude Haiku])
@@ -50,6 +51,7 @@ Tools that need a permission the key lacks are hidden from the agent. A few more
 - The chat id is kept per browser tab, so a reload or a visit to the privacy page restores the chat while the server still has it.
 - Wiki results are cached without expiry. Wiki requests run one at a time, at most one per second, and stop for a while when the wiki is busy.
 - Usage limits per API key, in any 10 minutes: at most 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
+- Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Chats get a random id that is not linked to the key. Rows are deleted after 30 days.
 
 ## Running it yourself
 
@@ -65,7 +67,7 @@ Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; t
 | `CLOUDFLARE_TUNNEL_TOKEN` | `.env` | Cloudflare Tunnel token, prod only |
 | `GW2_TEST_API_KEY` | `.env` | GW2 API key for the live tests |
 | `WAYFINDER_MODEL` | default `anthropic:claude-haiku-5-5` | Pydantic AI model name |
-| `WAYFINDER_DATA_DIR` | Dockerfile: `/data` | Directory of the SQLite cache |
+| `WAYFINDER_DATA_DIR` | Dockerfile: `/data` | Directory of the SQLite cache and transcripts |
 | `WAYFINDER_TRACING` | `1` in the dev profile | `1` sends traces to `OTEL_EXPORTER_OTLP_ENDPOINT` |
 
 ### Dev and prod
@@ -77,7 +79,7 @@ There are two modes, chosen with a compose profile:
 | Dev | `docker compose --profile dev up --build --watch` | App with tracing, and Jaeger. Code changes are synced into the container. |
 | Prod | `docker compose --profile prod up -d --build` | App behind the Cloudflare Tunnel, no tracing |
 
-Both serve the app on http://127.0.0.1:8000 and share the cache volume, so run one at a time. Stop a mode with its profile, such as `docker compose --profile dev down`; a plain `down` leaves its containers running. The cache survives restarts and rebuilds, but `down -v` deletes it.
+Both serve the app on http://127.0.0.1:8000 and share the cache volume, so run one at a time. Stop a mode with its profile, such as `docker compose --profile dev down`; a plain `down` leaves its containers running. The cache and transcripts survive restarts and rebuilds, but `down -v` deletes them.
 
 In dev, open the traces at http://127.0.0.1:16686 (service `gw2-wayfinder`). They show what the agent did: prompts, tool calls with their arguments and results, token usage and timing. Like the model, they see aliases and never the API key, but they still contain account data, so tracing stays out of the prod image.
 
