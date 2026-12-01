@@ -89,6 +89,22 @@ For prod, create a Cloudflare Tunnel, put its token in `.env`, and route the pub
 > [!IMPORTANT]
 > Run a single uvicorn worker. Chats and usage limits live in process memory, so extra workers or replicas would each have their own copy: chats would get lost between requests and the limits would multiply.
 
+### Reviewing transcripts
+
+Kept chats can be browsed with [Datasette](https://datasette.io), next to either mode:
+
+```sh
+docker compose --profile review up -d   # open http://127.0.0.1:8001
+docker compose --profile review down
+```
+
+- The transcripts table has facets for rating, error, model and tools, and filters on every column.
+- Two saved queries: "Answers, newest first" filters by rating or text, "One chat in order" shows a chat by its id.
+- It listens on 127.0.0.1 only and runs on its own network, so the tunnel cannot reach it. Start it only while reviewing. On a remote host, use `ssh -L 8001:127.0.0.1:8001 <host>`.
+
+> [!NOTE]
+> The data volume is mounted writable so SQLite can create its WAL index when the app is stopped. Datasette opens the database with read-only connections and has no write plugins.
+
 ### Checks
 
 The checks run with uv, the same way as in CI:
