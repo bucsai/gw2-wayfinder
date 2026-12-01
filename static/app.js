@@ -1,4 +1,4 @@
-// Key and session storage helpers live in site.js.
+// The chat page. Key and session storage is in storage.js, answer rendering in answer.js.
 const $ = (id) => document.getElementById(id);
 let apiKey = null;
 let sessionId = null;
@@ -36,7 +36,7 @@ async function resumeSession(key, id) {
   return true;
 }
 
-// Also called by the Chats menu in site.js.
+// Also called by the Chats menu in menus.js.
 function showMessages(messages) {
   $("messages").replaceChildren();
   for (const { role, text, transcript, rating } of messages) {
@@ -58,20 +58,22 @@ function showChat() {
   $("message").focus();
 }
 
-// Called by the Chats menu in site.js.
+// Called by the Chats menu in menus.js.
 function answering() {
   return $("chat-form").querySelector("button").disabled;
 }
 
+// An assistant message has a "Wayfinder" label and the answer below it.
 function addMessage(cls) {
   const div = document.createElement("div");
-  div.className = `message ${cls}`;
+  div.className = `message ${cls} panel`;
+  if (cls === "assistant") div.innerHTML = '<div class="who">Wayfinder</div><div class="answer"></div>';
   $("messages").append(div);
   return div;
 }
 
-function render(div, markdown) {
-  div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
+function render(reply, markdown) {
+  renderAnswer(reply.querySelector(".answer"), markdown);
 }
 
 function setStatus(text) {
@@ -96,7 +98,6 @@ async function send(message) {
   }
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    reply.innerHTML = "";
     reply.append(errorText(data.detail || "Something went wrong."));
     return;
   }

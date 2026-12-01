@@ -1,0 +1,174 @@
+/* The chat page: key form, messages, answers and the message box. */
+
+#key-form { padding: 28px 32px 32px; }
+#key-form > p:first-child { margin-top: 0; font-size: 1.1rem; }
+#key-form .buttons { display: flex; align-items: center; gap: var(--space-4); margin-top: 20px; }
+
+/* Messages */
+
+#messages { display: flex; flex-direction: column; gap: 18px; }
+
+.message { overflow-wrap: anywhere; }
+
+.message.user {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 14px 26px;
+  white-space: pre-wrap;
+  background:
+    radial-gradient(100% 120% at 100% 0%, color-mix(in srgb, var(--wash-2) 60%, transparent), transparent 70%),
+    var(--surface-2);
+}
+
+.message.assistant { padding: 26px 32px 28px; animation: rise 0.25s ease-out; }
+
+.who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: 600 var(--text-xs) var(--display);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.who::before { content: "✦"; text-shadow: 0 0 8px var(--glow); }
+
+.who::after {
+  content: "";
+  flex: 1;
+  height: 4px;
+  background: linear-gradient(90deg, var(--gold), transparent);
+  mask: var(--stroke) center / 100% 100%;
+  opacity: 0.7;
+}
+
+.answer:not(:empty) { margin-top: var(--space-2); }
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+
+/* Answer content, rendered from markdown */
+
+.answer h1, .answer h2, .answer h3, .answer h4 { font-size: 1.05rem; margin: 1em 0 0.4em; }
+.answer ul, .answer ol { padding-left: 1.3em; }
+.answer li + li { margin-top: 0.2em; }
+.answer ul > li::marker { content: "✦  "; color: var(--gold); font-size: 0.7em; }
+.answer code { font-size: 0.88em; padding: 1px 5px; background: var(--surface-2); border-radius: 4px; }
+.answer pre { padding: var(--space-3); overflow-x: auto; background: var(--surface-2); border-radius: var(--radius-sm); }
+.answer pre code { padding: 0; background: none; }
+.answer blockquote { margin: 0; padding-left: var(--space-3); border-left: 3px solid var(--line); color: var(--muted); }
+.answer hr { height: 4px; border: 0; background: var(--line); mask: var(--stroke) center / 100% 100%; }
+
+/* app.js wraps tables, so wide ones scroll inside the card. */
+.table { margin: var(--space-3) 0; overflow-x: auto; }
+.answer table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+
+.answer th {
+  padding: 6px 10px;
+  font: 600 var(--text-xs) var(--display);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--muted);
+  border-bottom: 1px solid var(--gold);
+}
+
+.answer td { padding: 7px 10px; border-bottom: 1px solid var(--line); }
+/* Markdown column alignment comes as an align attribute, which CSS text-align would override. */
+.answer th:not([align]) { text-align: left; }
+.answer tr:last-child td { border-bottom: 0; }
+
+/* Coin amounts such as 12g 48s 30c. app.js finds them in the text. */
+.coins { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.coin { display: inline-flex; align-items: center; gap: 3px; }
+.coin + .coin { margin-left: 6px; }
+
+.coin::after {
+  content: "";
+  width: 0.72em;
+  height: 0.72em;
+  border-radius: 50%;
+  box-shadow: inset -1px -1px 0 rgb(0 0 0 / 0.25), inset 1px 1px 0 rgb(255 255 255 / 0.5);
+}
+
+.coin.g::after { background: radial-gradient(circle at 35% 35%, #fbe39a, #d6a32e 55%, #9a6d12); }
+.coin.s::after { background: radial-gradient(circle at 35% 35%, #ffffff, #bfc3c8 55%, #80858c); }
+.coin.c::after { background: radial-gradient(circle at 35% 35%, #f5c49a, #b9672f 55%, #7a3c14); }
+
+/* Ratings */
+
+.rating { display: flex; gap: var(--space-1); margin: -8px 0 0 22px; }
+
+.rating button {
+  padding: 2px var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.rating button:hover { opacity: 1; }
+.rating button[aria-pressed="true"] { filter: none; opacity: 1; border-color: var(--line); }
+
+#status { display: flex; align-items: center; gap: 10px; margin: var(--space-4) var(--space-1) 0; font-style: italic; }
+
+#status::before {
+  content: "✦";
+  font-style: normal;
+  color: var(--gold);
+  text-shadow: 0 0 10px var(--glow), 0 0 20px var(--glow);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+/* Message box */
+
+#chat-form {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 14px 0 18px;
+}
+
+/* Frosted band behind the message box, so messages blur out under it. */
+#chat-form::before {
+  content: "";
+  position: absolute;
+  inset: -24px calc(50% - 50vw) 0;
+  z-index: -1;
+  backdrop-filter: blur(6px);
+  background: color-mix(in srgb, var(--bg) 75%, transparent);
+  mask: linear-gradient(transparent, black 45%, black 85%, transparent);
+}
+
+#chat-form textarea {
+  display: block;
+  height: 100%;
+  padding: 12px 16px;
+  resize: none;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  mask: var(--panel-mask);
+}
+
+#chat-form textarea:focus { box-shadow: inset 0 0 0 2px var(--gold); }
+#chat-form label.check { grid-column: 1 / -1; margin: 0; font-size: 0.875rem; color: var(--muted); }
+
+@keyframes pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.1); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
+
+@media (max-width: 560px) {
+  .message.user { max-width: 90%; padding: 12px 20px; }
+  .message.assistant { padding: 22px 22px 24px; }
+  .answer td { white-space: nowrap; }
+}
