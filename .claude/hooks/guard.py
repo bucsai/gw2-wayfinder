@@ -8,11 +8,13 @@ import sys
 ENV_FILE = re.compile(r"""(^|[\\/\s"'=:(])\.env(?![\w.-])""")
 ENV_ALLOWED = re.compile(r"""--env-file[= ]+["']?\.env\b|(test -[ef]|\[ -[ef]|Test-Path)\s+["']?\.env\b""")
 
+# Only where a command starts, so commit messages mentioning them don't count.
+CMD_START = r"(?:^|[;&|(\n])\s*"
 NEEDS_APPROVAL = [
-    re.compile(r"\bgit\s+push\b"),
-    re.compile(r"\bgh\s+pr\s+(create|edit|close|reopen|merge|comment|review)\b"),
-    re.compile(r"\bgh\s+issue\s+(create|edit|close|reopen|delete|comment|transfer)\b"),
-    re.compile(r"\bgh\s+label\s+(create|edit|delete)\b"),
+    re.compile(CMD_START + r"git\s+push\b"),
+    re.compile(CMD_START + r"gh\s+pr\s+(create|edit|close|reopen|merge|comment|review)\b"),
+    re.compile(CMD_START + r"gh\s+issue\s+(create|edit|close|reopen|delete|comment|transfer)\b"),
+    re.compile(CMD_START + r"gh\s+label\s+(create|edit|delete)\b"),
 ]
 
 COMMIT_HEADER = re.compile(r"\b(feat|fix|chore|docs|refactor|test|ci|build|perf|style|revert)\([\w./-]+\)!?: \S")

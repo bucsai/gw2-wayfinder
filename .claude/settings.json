@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/checks-before-push.sh\"",
+            "command": "uv run --no-project python \"$CLAUDE_PROJECT_DIR/.claude/hooks/checks_before_push.py\"",
             "shell": "bash",
             "timeout": 300,
             "statusMessage": "Running CI checks before push"
