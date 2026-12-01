@@ -120,7 +120,7 @@ h1 img { width: 1.2em; height: 1.2em; }
 #theme svg { width: 18px; height: 18px; }
 #theme[data-mode=dark] .moon, #theme[data-mode=light] .sun { display: none; }
 
-/* Header menus: Chats and Manage keys */
+/* Header menus: Chats and Keys */
 
 .dropdown { position: relative; font-size: 0.9rem; }
 

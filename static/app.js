@@ -36,6 +36,7 @@ async function resumeSession(key, id) {
   return true;
 }
 
+// Also called by the Chats menu in site.js.
 function showMessages(messages) {
   $("messages").replaceChildren();
   for (const { role, text, transcript, rating } of messages) {
@@ -52,57 +53,14 @@ function showMessages(messages) {
 function showChat() {
   $("key-form").hidden = true;
   $("chat").hidden = false;
-  $("chats").hidden = false;
   renderKeys();
-  loadChats();
+  renderChats();
   $("message").focus();
 }
 
-// The "Chats" menu: kept chats by title. A chat's messages are loaded only when the user opens it.
-async function loadChats() {
-  const response = await post("/api/chats", {}).catch(() => null);
-  if (!response?.ok) return;
-  const { current, chats } = await response.json();
-  $("no-chats").hidden = chats.length > 0;
-  $("delete-chats").hidden = !chats.length;
-  $("chat-list").replaceChildren(...chats.map(({ id, title, time }) => {
-    const item = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "choice";
-    button.textContent = title;
-    if (id === current) button.setAttribute("aria-current", "true");
-    const date = document.createElement("small");
-    date.textContent = new Date(time * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-    button.append(date);
-    button.addEventListener("click", () => openChat(id));
-    item.append(button);
-    return item;
-  }));
-}
-
+// Called by the Chats menu in site.js.
 function answering() {
   return $("chat-form").querySelector("button").disabled;
-}
-
-// Opens a kept chat, or a new one when id is null.
-async function openChat(id) {
-  $("chats").open = false;
-  if (answering()) return;
-  const response = await post("/api/chats/open", { chat_id: id }).catch(() => null);
-  if (!response?.ok) return;
-  showMessages((await response.json()).messages);
-  loadChats();
-  $("message").focus();
-}
-
-async function deleteChats() {
-  if (answering() || !confirm("Delete all your kept chats? This cannot be undone.")) return;
-  $("chats").open = false;
-  const response = await post("/api/chats/delete", {}).catch(() => null);
-  if (!response?.ok) return;
-  showMessages([]);
-  loadChats();
 }
 
 function addMessage(cls) {
@@ -164,7 +122,7 @@ async function send(message) {
         reply.append(errorText(event.error));
       } else if (event.transcript) {
         reply.after(ratingButtons(event.transcript));
-        loadChats();
+        renderChats();
       }
     }
   }
@@ -232,9 +190,6 @@ $("chat-form").addEventListener("submit", async (e) => {
     $("message").focus();
   }
 });
-
-$("new-chat").addEventListener("click", () => openChat(null));
-$("delete-chats").addEventListener("click", deleteChats);
 
 $("message").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
