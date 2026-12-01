@@ -4,6 +4,7 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -71,6 +72,11 @@ class ChatRequest(SessionRequest):
     record: bool = False  # the user opted in to keeping this answer as a transcript
 
 
+class RatingRequest(SessionRequest):
+    transcript_id: int
+    rating: Literal["up", "down"] | None
+
+
 @app.get("/healthz")
 async def healthz():
     return {"ok": True}
@@ -119,6 +125,17 @@ async def chat(request: Request, body: ChatRequest, x_gw2_key: str = Header()):
     return StreamingResponse(_stream(deps, body.message, sessions, transcripts), media_type="application/x-ndjson")
 
 
+@app.post("/api/rating")
+async def rate(request: Request, body: RatingRequest, x_gw2_key: str = Header()):
+    session = request.app.state.sessions.get(body.session_id, x_gw2_key.strip())
+    if session is None:
+        raise HTTPException(401, "Session expired.")
+    # Only rows of this session's chat can be rated.
+    if not request.app.state.transcripts.rate(body.transcript_id, session.chat_id, body.rating):
+        raise HTTPException(404, "Answer not found.")
+    return {"rating": body.rating}
+
+
 async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts: Transcripts | None):
     """Stream NDJSON events. Text is sent per line so aliases can be restored to real names."""
     session = deps.session
@@ -154,17 +171,22 @@ async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts:
         log.error("Chat failed: %s", record.error)
         yield _event(error="Something went wrong. Please try again.")
     finally:
+        # Saved here so an answer cut off by a disconnect is kept too.
         sessions.end_run(deps.key)
+        row_id = None
         if transcripts:
             record.duration = time.monotonic() - started
-            _save(transcripts, record)
+            row_id = _save(transcripts, record)
+    if row_id:
+        yield _event(transcript=row_id)  # lets the user rate this answer
 
 
-def _save(transcripts: Transcripts, record: Record) -> None:
+def _save(transcripts: Transcripts, record: Record) -> int | None:
     try:
-        transcripts.add(record)
+        return transcripts.add(record)
     except Exception as e:
         log.error("Saving transcript failed: %s", type(e).__name__)
+        return None
 
 
 def _event(**data) -> str:

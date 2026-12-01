@@ -90,6 +90,14 @@ class Transcripts:
             )
         return cursor.lastrowid or 0
 
+    def rate(self, row_id: int, chat_id: str, rating: str | None) -> bool:
+        """Set or clear the rating of a row of this chat. Returns False if there is no such row."""
+        with self.db:
+            cursor = self.db.execute(
+                "UPDATE transcripts SET rating = ? WHERE id = ? AND chat_id = ?", (rating, row_id, chat_id)
+            )
+        return cursor.rowcount == 1
+
     def purge(self) -> int:
         """Delete rows older than the retention period. Returns the number deleted."""
         with self.db:

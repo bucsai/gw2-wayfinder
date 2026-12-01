@@ -110,6 +110,53 @@ def test_recorded_chat_has_no_real_names_or_key(client):
         assert name.lower() not in repr(row).lower(), name
 
 
+def chat_events(client, session_id: str, record: bool) -> list[dict]:
+    with agent_module.agent.override(model=FunctionModel(stream_function=reply)):
+        response = client.post(
+            "/api/chat", headers={"X-GW2-Key": KEY}, json={"session_id": session_id, "message": "hi", "record": record}
+        )
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def rate(client, session_id: str, transcript_id: int, rating: str | None, key: str = KEY):
+    return client.post(
+        "/api/rating",
+        headers={"X-GW2-Key": key},
+        json={"session_id": session_id, "transcript_id": transcript_id, "rating": rating},
+    )
+
+
+def stored_rating(client, transcript_id: int):
+    db = client.app.state.transcripts.db
+    return db.execute("SELECT rating FROM transcripts WHERE id = ?", (transcript_id,)).fetchone()[0]
+
+
+def test_recorded_answers_can_be_rated_by_their_session(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    other_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    events = chat_events(client, session_id, record=True)
+    transcript_id = events[-1]["transcript"]
+
+    assert rate(client, session_id, transcript_id, "up").json() == {"rating": "up"}
+    assert stored_rating(client, transcript_id) == "up"
+    assert rate(client, session_id, transcript_id, "down").status_code == 200
+    assert stored_rating(client, transcript_id) == "down"
+    assert rate(client, session_id, transcript_id, None).status_code == 200
+    assert stored_rating(client, transcript_id) is None
+
+    assert rate(client, other_id, transcript_id, "up").status_code == 404  # another chat
+    assert rate(client, session_id, transcript_id, "up", key="other").status_code == 401
+    assert rate(client, session_id, transcript_id, "great").status_code == 422
+    assert stored_rating(client, transcript_id) is None
+
+
+def test_unrecorded_answers_cannot_be_rated(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    events = chat_events(client, session_id, record=False)
+    assert not any("transcript" in e for e in events)
+    assert rate(client, session_id, 1, "up").status_code == 404
+
+
 def test_failed_answer_is_recorded_with_error_type(client):
     async def broken(messages, info: AgentInfo):
         raise RuntimeError("boom")
