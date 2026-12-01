@@ -346,3 +346,63 @@ def test_static_page(client):
     assert "GW2 Wayfinder" in client.get("/").text
     assert "Privacy notice" in client.get("/privacy.html").text
     assert client.get("/app.js").headers["Cache-Control"] == "no-cache"
+
+
+ICON_URL = "https://render.guildwars2.com/file/ABC/123.png"
+
+
+def test_icons_are_fetched_once_and_cached(client, monkeypatch):
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/items", [{"id": 2, "name": "Mystic Coin", "icon": ICON_URL}])
+    render = respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    for _ in range(2):
+        response = client.get("/icons/item/2.png")
+        assert response.status_code == 200
+        assert response.content == b"png"
+        assert response.headers["Content-Type"] == "image/png"
+        assert response.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+    assert render.call_count == 1
+
+
+def test_icon_misses_are_cached(client, monkeypatch):
+    items = [{"id": 1, "name": "No icon"}, {"id": 2, "name": "Broken", "icon": ICON_URL}]
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/items", items)
+    render = respx.get(ICON_URL).respond(500)
+    for _ in range(2):
+        assert client.get("/icons/item/1.png").status_code == 404
+        assert client.get("/icons/item/2.png").status_code == 404
+    assert render.call_count == 1
+
+
+def test_icons_only_come_from_the_render_service(client, monkeypatch):
+    other = "https://example.com/file/ABC/123.png"
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/items", [{"id": 2, "name": "Mystic Coin", "icon": other}])
+    fetch = respx.get(other).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    assert client.get("/icons/item/2.png").status_code == 404
+    assert not fetch.called
+
+
+def test_icon_route_accepts_only_known_kinds_and_ids(client):
+    paths = ["/icons/guild/2.png", "/icons/item/abc.png", "/icons/item/0.png", "/icons/item/2", "/icons/item/².png"]
+    paths += ["/icons/profession/2.png", "/icons/profession/warrior.png", "/icons/profession/War%20rior.png"]
+    for path in paths:
+        assert client.get(path).status_code == 404
+
+
+def test_profession_icons_use_names(client, monkeypatch):
+    profession = {"id": "Warrior", "icon": "https://render.guildwars2.com/file/A/1.png", "icon_big": ICON_URL}
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/professions", [profession])
+    respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    assert client.get("/icons/profession/Warrior.png").content == b"png"
+
+
+def test_discipline_icons_use_crafting_station_files(client, monkeypatch):
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/files", [{"id": "map_crafting_cook", "icon": ICON_URL}])
+    respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    assert client.get("/icons/discipline/Chef.png").content == b"png"
+
+
+def test_coin_icons(client, monkeypatch):
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/files", [{"id": "ui_coin_gold", "icon": ICON_URL}])
+    respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    assert client.get("/icons/coin/gold.png").content == b"png"
+    assert client.get("/icons/coin/platinum.png").status_code == 404

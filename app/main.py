@@ -8,13 +8,13 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ContentFilterError, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
-from app import agent, config
+from app import agent, config, icons
 from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import Session, SessionStore, load_session, new_chat_id, transcript
@@ -92,6 +92,19 @@ def _session(request: Request, session_id: str, key: str) -> Session:
 @app.get("/healthz")
 async def healthz():
     return {"ok": True}
+
+
+@app.get("/icons/{kind}/{icon_id}.png")
+async def game_icon(request: Request, kind: str, icon_id: str):
+    """Outside /api/ so a page with many icons stays clear of the rate limit."""
+    id_ = icons.parse_id(kind, icon_id)
+    if id_ is None:
+        raise HTTPException(404)
+    found = await icons.icon(request.app.state.gw2, kind, id_)
+    if found is None:
+        return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400"})
+    image, media_type = found
+    return Response(image, media_type=media_type, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 @app.post("/api/session")

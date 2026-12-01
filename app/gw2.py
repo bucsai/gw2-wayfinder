@@ -1,6 +1,7 @@
 """Client for the official GW2 API (https://wiki.guildwars2.com/wiki/API:Main)."""
 
 import asyncio
+from typing import Any
 
 import httpx
 
@@ -51,7 +52,7 @@ class GW2Client:
             self.cache.set(cache_key, value, ttl)
         return value
 
-    async def get_many(self, path: str, ids, ttl: float) -> dict[int, dict]:
+    async def get_many(self, path: str, ids, ttl: float) -> dict[Any, dict]:
         """Fetch public objects by id, batched and cached per id. Unknown ids are left out."""
         result, missing = {}, []
         for id_ in dict.fromkeys(ids):
