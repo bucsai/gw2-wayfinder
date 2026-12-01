@@ -45,6 +45,7 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - Local run is Docker only, via compose profiles. Both share the cache volume and never run at the same time. `down` needs the profile too.
   - dev: `docker compose --profile dev up --build --watch` (tracing on, Jaeger UI at 127.0.0.1:16686)
   - prod: `docker compose --profile prod up -d --build` (tunnel, no tracing)
+  - review: `docker compose --profile review up -d` (Datasette over transcripts at 127.0.0.1:8001, next to either mode; start only while reviewing)
 - uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
 - Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger.
 - `.env` holds secrets only (`ANTHROPIC_API_KEY`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.

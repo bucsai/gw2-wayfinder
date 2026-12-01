@@ -1,0 +1,30 @@
+# Datasette settings for reviewing transcripts, see Modes in the README.
+title: GW2 Wayfinder transcripts
+databases:
+  transcripts:
+    tables:
+      transcripts:
+        sort_desc: created_at
+        facets:
+          - rating
+          - error
+          - model
+          - array: tools
+    queries:
+      answers:
+        title: Answers, newest first
+        sql: |-
+          SELECT id, datetime(created_at, 'unixepoch') AS time, chat_id, rating, error, tools,
+            round(duration, 1) AS seconds, input_tokens, output_tokens, message, answer
+          FROM transcripts
+          WHERE (:rating = '' OR rating = :rating) AND (:text = '' OR message LIKE '%' || :text || '%'
+            OR answer LIKE '%' || :text || '%')
+          ORDER BY created_at DESC
+          LIMIT 200
+      chat:
+        title: One chat in order
+        sql: |-
+          SELECT id, datetime(created_at, 'unixepoch') AS time, rating, error, tools, message, answer
+          FROM transcripts
+          WHERE chat_id = :chat_id
+          ORDER BY created_at

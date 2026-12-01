@@ -29,6 +29,7 @@ flowchart LR
         Tunnel[cloudflared] <-- HTTP --> App
         App --- Cache[(SQLite cache<br>public data only)]
         App --- Transcripts[(SQLite transcripts<br>opt-in, 30 days)]
+        Transcripts -. reads .- Review[Datasette]:::optional
     end
     subgraph External services
         Model([Claude Haiku])
@@ -38,6 +39,7 @@ flowchart LR
     App <-- "aliases only<br>tool calls" --> Model
     App -- key --> GW2
     App --> Wiki
+    classDef optional stroke-dasharray: 5 4
 ```
 
 The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for:
@@ -71,20 +73,21 @@ Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; t
 | `WAYFINDER_DATA_DIR` | Dockerfile: `/data` | Directory of the SQLite cache and transcripts |
 | `WAYFINDER_TRACING` | `1` in the dev profile | `1` sends traces to `OTEL_EXPORTER_OTLP_ENDPOINT` |
 
-### Dev and prod
+### Modes
 
-There are two modes, chosen with a compose profile:
+Each mode is a compose profile. Stop it with the same profile, such as `docker compose --profile dev down`; a plain `down` leaves its containers running.
 
-| Mode | Start | What runs |
-| --- | --- | --- |
-| Dev | `docker compose --profile dev up --build --watch` | App with tracing, and Jaeger. Code changes are synced into the container. |
-| Prod | `docker compose --profile prod up -d --build` | App behind the Cloudflare Tunnel, no tracing |
+| Profile | Start | What runs | Open |
+| --- | --- | --- | --- |
+| `dev` | `docker compose --profile dev up --build --watch` | App with tracing, and Jaeger. Code changes are synced into the container. | App: http://127.0.0.1:8000<br>Traces: http://127.0.0.1:16686 |
+| `prod` | `docker compose --profile prod up -d --build` | App behind the Cloudflare Tunnel, no tracing | http://127.0.0.1:8000 |
+| `review` | `docker compose --profile review up -d` | [Datasette](https://datasette.io) over the transcripts, next to `dev` or `prod`. Start it only while reviewing. | http://127.0.0.1:8001 |
 
-Both serve the app on http://127.0.0.1:8000 and share the cache volume, so run one at a time. Stop a mode with its profile, such as `docker compose --profile dev down`; a plain `down` leaves its containers running. The cache and transcripts survive restarts and rebuilds, but `down -v` deletes them.
-
-In dev, open the traces at http://127.0.0.1:16686 (service `gw2-wayfinder`). They show what the agent did: prompts, tool calls with their arguments and results, token usage and timing. Like the model, they see aliases and never the API key, but they still contain account data, so tracing stays out of the prod image.
-
-For prod, create a Cloudflare Tunnel, put its token in `.env`, and route the public hostname to `http://app:8000`.
+- `dev` and `prod` share the data volume with the cache and transcripts, so run one at a time. `down -v` deletes the volume.
+- Prod needs a Cloudflare Tunnel: put its token in `.env` and route the public hostname to `http://app:8000`.
+- Traces show prompts, tool calls with results, tokens and timing. They hold aliases and never the key, but still account data, so tracing stays out of prod.
+- Datasette has facets for rating, error, model and tools, and two saved queries: newest answers (filter by rating or text) and one chat in order. It runs on its own network, out of the tunnel's reach. On a remote host, use `ssh -L 8001:127.0.0.1:8001 <host>`.
+- The volume is writable for Datasette only so SQLite can create its WAL index; Datasette reads with read-only connections and has no write plugins.
 
 > [!IMPORTANT]
 > Run a single uvicorn worker. Chats and usage limits live in process memory, so extra workers or replicas would each have their own copy: chats would get lost between requests and the limits would multiply.
