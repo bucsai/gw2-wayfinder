@@ -3,21 +3,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-/* Painted splash with a few gold motes behind the header. It scrolls away with the page. */
 html {
   scrollbar-gutter: stable;
-  background:
-    radial-gradient(1.5px 1.5px at 18% 62%, var(--mote), transparent),
-    radial-gradient(1px 1px at 27% 48%, var(--mote), transparent),
-    radial-gradient(2px 2px at 64% 70%, var(--mote), transparent),
-    radial-gradient(1px 1px at 78% 52%, var(--mote), transparent),
-    radial-gradient(1.5px 1.5px at 85% 66%, var(--mote), transparent),
-    radial-gradient(40% 50% at 30% 55%, var(--wash-1), transparent 70%),
-    radial-gradient(35% 45% at 70% 45%, var(--wash-2), transparent 70%);
-  background-size: min(1100px, 140vw) 360px;
-  background-position: center -170px;
-  background-repeat: no-repeat;
-  background-color: var(--bg);
+  background: var(--bg);
 }
 
 body {
@@ -30,7 +18,8 @@ body {
   font: var(--text)/1.6 var(--serif);
 }
 
-/* Ink-wash backdrop, fixed while the page scrolls: colored pools, blotches (.wash, added by header.js) and grain. */
+/* Ink-wash backdrop, fixed while the page scrolls, so it stays in place behind the sticky header: a painted splash
+   with gold motes behind the header, colored pools, blotches (.wash, added by header.js) and grain. */
 body::before, body::after, .wash {
   content: "";
   position: fixed;
@@ -40,7 +29,15 @@ body::before, body::after, .wash {
 }
 
 body::before {
+  --splash: center -170px / min(1100px, 140vw) 360px no-repeat;
   background:
+    radial-gradient(1.5px 1.5px at 18% 62%, var(--mote), transparent) var(--splash),
+    radial-gradient(1px 1px at 27% 48%, var(--mote), transparent) var(--splash),
+    radial-gradient(2px 2px at 64% 70%, var(--mote), transparent) var(--splash),
+    radial-gradient(1px 1px at 78% 52%, var(--mote), transparent) var(--splash),
+    radial-gradient(1.5px 1.5px at 85% 66%, var(--mote), transparent) var(--splash),
+    radial-gradient(40% 50% at 30% 55%, var(--wash-1), transparent 70%) var(--splash),
+    radial-gradient(35% 45% at 70% 45%, var(--wash-2), transparent 70%) var(--splash),
     radial-gradient(60% 50% at 12% 8%, var(--wash-1), transparent 70%),
     radial-gradient(55% 60% at 92% 30%, var(--wash-2), transparent 70%),
     radial-gradient(70% 45% at 50% 105%, var(--wash-3), transparent 70%);
