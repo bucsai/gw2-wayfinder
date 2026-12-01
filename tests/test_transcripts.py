@@ -54,7 +54,28 @@ def test_chats_are_listed_per_user_newest_first(monkeypatch):
 def test_user_id_column_is_added_to_old_databases(tmp_path):
     path = tmp_path / "transcripts.db"
     with sqlite3.connect(path) as db:
-        db.execute(SCHEMA.replace(",\n    user_id TEXT", ""))
+        db.executescript(SCHEMA.replace(",\n    user_id TEXT", ""))
     with Transcripts(path) as transcripts:
         transcripts.add(Record("a", "m", "hi", user_id="u1"))
         assert transcripts.chats("u1")[0][:2] == ("a", "hi")
+
+
+def test_aliases_are_kept_per_user_and_deleted_with_their_chats(monkeypatch):
+    with Transcripts(":memory:") as transcripts:
+        transcripts.add_aliases("u1", {"h1": "Character_A"})
+        transcripts.add_aliases("u1", {"h1": "Character_B", "h2": "Guild_A"})
+        transcripts.add_aliases("u2", {"h1": "Character_C"})
+        assert transcripts.aliases("u1") == {"h1": "Character_A", "h2": "Guild_A"}
+
+        transcripts.add(Record("a", "m", "hi", user_id="u1"))
+        transcripts.purge()
+        assert transcripts.aliases("u1") and not transcripts.aliases("u2")
+
+        now = time.time()
+        monkeypatch.setattr(time, "time", lambda: now + 31 * 86400)
+        transcripts.purge()
+        assert not transcripts.aliases("u1")
+
+        transcripts.add_aliases("u1", {"h1": "Character_A"})
+        transcripts.delete_user("u1")
+        assert not transcripts.aliases("u1")

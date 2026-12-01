@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from pydantic_ai.messages import TextPart, UserPromptPart
@@ -11,6 +12,7 @@ from pydantic_ai.messages import TextPart, UserPromptPart
 from app import config
 from app.anonymize import Pseudonymizer
 from app.gw2 import GW2Client
+from app.transcripts import Transcripts
 
 SESSION_TTL = 3600
 RATE_WINDOW = 600  # seconds
@@ -26,6 +28,16 @@ def key_hash(key: str) -> str:
 def user_id(account_id: str) -> str:
     """Pseudonymous user ID for kept chats. The same for all keys of an account, and not linkable without the secret."""
     return hmac.new(config.USER_ID_SECRET.encode(), account_id.encode(), "sha256").hexdigest()
+
+
+def name_hasher(user_id: str) -> Callable[[str, str], str]:
+    """Hash of a character or guild name for stored aliases. Per user, so users sharing a guild can't be linked."""
+
+    def name_hash(kind: str, name: str) -> str:
+        message = f"{user_id}:{kind}:{name.lower()}".encode()
+        return hmac.new(config.USER_ID_SECRET.encode(), message, "sha256").hexdigest()
+
+    return name_hash
 
 
 def new_chat_id() -> str:
@@ -47,12 +59,13 @@ class Session:
     last_used: float = field(default_factory=time.time)
 
 
-async def load_session(gw2: GW2Client, key: str) -> Session:
-    """Validate the key and register all known names with a new pseudonymizer."""
+async def load_session(gw2: GW2Client, key: str, transcripts: Transcripts | None = None) -> Session:
+    """Validate the key and register all known names with a new pseudonymizer, reusing the user's stored aliases."""
     token = await gw2.get("/tokeninfo", key=key)
     permissions = set(token.get("permissions", []))
-    pseudo = Pseudonymizer()
     account = await gw2.get("/account", key=key)
+    uid = user_id(account["id"])
+    pseudo = Pseudonymizer(transcripts.aliases(uid) if transcripts else {}, name_hasher(uid))
     pseudo.alias(account["name"], "account")
     if "characters" in permissions:
         for name in await gw2.get("/characters", key=key):
@@ -62,7 +75,7 @@ async def load_session(gw2: GW2Client, key: str) -> Session:
         guild = await gw2.get(f"/guild/{guild_id}", key=key)
         guilds[guild_id] = guild["name"]
         pseudo.alias(guild["name"], "guild")
-    return Session(key_hash(key), account["name"], permissions, pseudo, guilds, user_id(account["id"]))
+    return Session(key_hash(key), account["name"], permissions, pseudo, guilds, uid)
 
 
 def transcript(session: Session, ratings: dict[int, str | None]) -> list[dict]:

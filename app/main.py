@@ -101,7 +101,7 @@ async def create_session(request: Request, x_gw2_key: str = Header()):
     if not request.app.state.sessions.allow("session", key):
         raise HTTPException(429, "Too many new chats. Try again in a few minutes.")
     try:
-        session = await load_session(request.app.state.gw2, key)
+        session = await load_session(request.app.state.gw2, key, request.app.state.transcripts)
     except GW2Error:
         raise HTTPException(401, "The API key is invalid or lacks the account permission.") from None
     session_id = request.app.state.sessions.add(session)
@@ -232,15 +232,16 @@ async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts:
         row_id = None
         if transcripts:
             record.duration = time.monotonic() - started
-            row_id = _save(transcripts, record)
+            row_id = _save(transcripts, record, session)
     if row_id and record.messages:
         session.kept[run_start] = row_id
     if row_id:
         yield _event(transcript=row_id)  # lets the user rate this answer
 
 
-def _save(transcripts: Transcripts, record: Record) -> int | None:
+def _save(transcripts: Transcripts, record: Record, session: Session) -> int | None:
     try:
+        transcripts.add_aliases(session.user_id, session.pseudo.hashes)
         return transcripts.add(record)
     except Exception as e:
         log.error("Saving transcript failed: %s", type(e).__name__)

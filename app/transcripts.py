@@ -32,7 +32,14 @@ CREATE TABLE IF NOT EXISTS transcripts (
     rating TEXT,
     messages TEXT,
     user_id TEXT
-)
+);
+-- Character and guild aliases of users with kept chats, so reopened chats keep their names. See app/sessions.py.
+CREATE TABLE IF NOT EXISTS aliases (
+    user_id TEXT NOT NULL,
+    name_hash TEXT NOT NULL,
+    alias TEXT NOT NULL,
+    PRIMARY KEY (user_id, name_hash)
+);
 """
 
 
@@ -73,7 +80,7 @@ class Transcripts:
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute(SCHEMA)
+        self.db.executescript(SCHEMA)
         # Databases from before user IDs lack the column.
         if "user_id" not in {row[1] for row in self.db.execute("PRAGMA table_info(transcripts)")}:
             self.db.execute("ALTER TABLE transcripts ADD COLUMN user_id TEXT")
@@ -146,12 +153,34 @@ class Transcripts:
         marks = ",".join("?" * len(ids))
         return dict(self.db.execute(f"SELECT id, rating FROM transcripts WHERE id IN ({marks})", ids).fetchall())
 
-    def delete_user(self, user_id: str) -> int:
-        """Delete all rows of the user. Returns the number deleted."""
+    def aliases(self, user_id: str) -> dict[str, str]:
+        """The user's stored aliases by name hash."""
+        return dict(self.db.execute("SELECT name_hash, alias FROM aliases WHERE user_id = ?", (user_id,)).fetchall())
+
+    def add_aliases(self, user_id: str, aliases: dict[str, str]) -> None:
+        """Store aliases by name hash. Stored ones are kept."""
         with self.db:
+            self.db.executemany(
+                "INSERT OR IGNORE INTO aliases (user_id, name_hash, alias) VALUES (?, ?, ?)",
+                [(user_id, name_hash, alias) for name_hash, alias in aliases.items()],
+            )
+
+    def delete_user(self, user_id: str) -> int:
+        """Delete all rows and aliases of the user. Returns the number of rows deleted."""
+        with self.db:
+            self.db.execute("DELETE FROM aliases WHERE user_id = ?", (user_id,))
             return self.db.execute("DELETE FROM transcripts WHERE user_id = ?", (user_id,)).rowcount
 
     def purge(self) -> int:
-        """Delete rows older than the retention period. Returns the number deleted."""
+        """Delete rows older than the retention period, and aliases of users left without rows.
+
+        Returns the number of rows deleted.
+        """
         with self.db:
-            return self.db.execute("DELETE FROM transcripts WHERE created_at < ?", (time.time() - RETENTION,)).rowcount
+            deleted = self.db.execute(
+                "DELETE FROM transcripts WHERE created_at < ?", (time.time() - RETENTION,)
+            ).rowcount
+            self.db.execute(
+                "DELETE FROM aliases WHERE user_id NOT IN (SELECT user_id FROM transcripts WHERE user_id IS NOT NULL)"
+            )
+        return deleted

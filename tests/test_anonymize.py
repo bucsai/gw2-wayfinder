@@ -40,3 +40,14 @@ def test_restore_round_trip():
 
 def test_letters():
     assert [_letters(n) for n in (0, 25, 26, 27)] == ["A", "Z", "AA", "AB"]
+
+
+def test_stored_aliases_are_reused_and_never_given_to_new_names():
+    p = Pseudonymizer(
+        {"character:bob": "Character_B", "character:gone": "Character_A"}, lambda k, n: f"{k}:{n.lower()}"
+    )
+    assert p.alias("Ann", "character") == "Character_C"
+    assert p.alias("BOB", "character") == "Character_B"
+    assert p.alias("Cid", "character") == "Character_D"
+    assert p.alias("Wanderer.1234", "account") == "Account_1"
+    assert p.hashes == {"character:ann": "Character_C", "character:bob": "Character_B", "character:cid": "Character_D"}

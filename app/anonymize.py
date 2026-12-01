@@ -2,6 +2,7 @@
 
 import re
 import string
+from collections.abc import Callable
 
 KEY_PATTERN = re.compile(r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{20}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", re.I)
 UUID_PATTERN = re.compile(r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", re.I)
@@ -25,18 +26,33 @@ def _pattern(words) -> re.Pattern | None:
 
 
 class Pseudonymizer:
-    def __init__(self):
+    def __init__(self, stored: dict[str, str] | None = None, name_hash: Callable[[str, str], str] | None = None):
+        """stored: character and guild aliases kept for this user, by name_hash(kind, name).
+
+        Stored names get their old alias, and new names never get one of them, so aliases don't shift between chats.
+        """
         self.to_alias: dict[str, str] = {}
         self.to_real: dict[str, str] = {}
-        self.counts: dict[str, int] = {}
+        self.stored = stored or {}
+        self.name_hash = name_hash
+        self.taken = set(self.stored.values())
+        self.hashes: dict[str, str] = {}  # name hash -> alias, to be stored
 
     def alias(self, real: str, kind: str) -> str:
         """Return the alias for a real name. kind is "account", "character" or "guild"."""
         key = real.lower()
         if key not in self.to_alias:
-            n = self.counts.get(kind, 0)
-            self.counts[kind] = n + 1
-            alias = f"Account_{n + 1}" if kind == "account" else f"{kind.title()}_{_letters(n)}"
+            name_hash = self.name_hash(kind, real) if self.name_hash and kind != "account" else None
+            alias = self.stored.get(name_hash) if name_hash else None
+            n = 0
+            while alias is None:
+                candidate = f"Account_{n + 1}" if kind == "account" else f"{kind.title()}_{_letters(n)}"
+                if candidate not in self.taken:
+                    alias = candidate
+                n += 1
+            self.taken.add(alias)
+            if name_hash:
+                self.hashes[name_hash] = alias
             self.to_alias[key] = alias
             self.to_real[alias] = real
             if kind == "account":
