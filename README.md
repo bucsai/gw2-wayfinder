@@ -45,7 +45,7 @@ flowchart LR
 The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for:
 
 - Account: overview, characters, character gear and build, wallet, item search across storage, Trading Post orders, achievements, Wizard's Vault, weekly clears
-- Game data: items, Trading Post prices, recipes, achievements
+- Game data: items, Trading Post prices, recipes, achievements, specializations with their traits, skills
 - Wiki: search and page reading
 
 Tools that need a permission the key lacks are hidden from the agent. A few more details:

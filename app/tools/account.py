@@ -49,7 +49,11 @@ async def list_characters(ctx: RunContext[Deps]) -> dict:
                 "played_hours": round(c.get("age", 0) / 3600),
                 "created": c.get("created"),
                 "deaths": c.get("deaths"),
-                "crafting": [f"{d['discipline']} {d['rating']}" for d in c.get("crafting", [])],
+                # With the icon already in place: the model leaves out icons it has to build itself here.
+                "crafting": [
+                    f"![](/icons/discipline/{d['discipline']}.png) {d['discipline']} {d['rating']}"
+                    for d in c.get("crafting", [])
+                ],
             }
             for c in characters
         ]
@@ -78,6 +82,7 @@ async def character_details(ctx: RunContext[Deps], character: str) -> dict:
             {
                 "slot": e["slot"],
                 "item": names.get(e["id"], e["id"]),
+                "id": e["id"],
                 "upgrades": [names.get(u, u) for u in e.get("upgrades", [])],
                 "infusions": [names.get(u, u) for u in e.get("infusions", [])],
             }
@@ -92,7 +97,8 @@ async def character_details(ctx: RunContext[Deps], character: str) -> dict:
         result["build"] = [
             {
                 "specialization": spec_names.get(s["id"], {}).get("name", s["id"]),
-                "traits": [traits.get(t, {}).get("name", t) for t in s.get("traits", []) if t],
+                "id": s["id"],
+                "traits": [{"name": traits.get(t, {}).get("name"), "id": t} for t in s.get("traits", []) if t],
             }
             for s in specs
         ]
@@ -106,7 +112,7 @@ async def character_details(ctx: RunContext[Deps], character: str) -> dict:
         skills = await gw2.get_many("/skills", skill_ids + [g["swap"] for g in legends.values()], STATIC_TTL)
 
         def skill(id_):
-            return skills.get(id_, {}).get("name", id_) if id_ else None
+            return {"name": skills.get(id_, {}).get("name"), "id": id_} if id_ else None
 
         for k, bar in bars.items():
             result[k] = {
@@ -134,8 +140,9 @@ async def wallet(ctx: RunContext[Deps]) -> dict:
     return {
         "wallet": [
             {
-                "currency": currencies.get(e["id"], {}).get("name", e["id"]),
-                "amount": coins(e["value"]) if e["id"] == 1 else e["value"],
+                "currency": currencies.get(e["id"], {}).get("name"),
+                # The icon follows the amount, as in the game's wallet. Coins show their own coin icons.
+                "amount": coins(e["value"]) if e["id"] == 1 else f"{e['value']:,} ![](/icons/currency/{e['id']}.png)",
             }
             for e in entries
         ]

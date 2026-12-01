@@ -10,7 +10,7 @@ from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import after_fees
 from app.tools.account import character_details, trading_post_orders
-from app.tools.public import get_prices
+from app.tools.public import get_prices, get_skills, get_specializations
 
 ITEMS = [{"id": 1, "name": "Mystic Coin"}, {"id": 2, "name": "Glob of Ectoplasm"}]
 
@@ -95,16 +95,11 @@ async def test_character_details_returns_skill_bars(ctx):
     respx.get(f"{BASE_URL}/skills").respond(200, json=[{"id": i, "name": n} for i, n in names.items()])
     result = await character_details(ctx, alias)
 
-    assert result["skills"] == {
-        "heal": "Healing Signet",
-        "utilities": ["Bulls Charge", "Shake It Off!", None],
-        "elite": "Signet of Rage",
-    }
-    assert result["aquatic_skills"] == {
-        "heal": "Healing Signet",
-        "utilities": ["Bulls Charge", None, None],
-        "elite": None,
-    }
+    def skill(id_):
+        return {"name": names[id_], "id": id_}
+
+    assert result["skills"] == {"heal": skill(10), "utilities": [skill(11), skill(12), None], "elite": skill(13)}
+    assert result["aquatic_skills"] == {"heal": skill(10), "utilities": [skill(11), None, None], "elite": None}
 
 
 async def test_character_details_returns_legends_and_pets(ctx):
@@ -134,6 +129,54 @@ async def test_character_details_returns_legends_and_pets(ctx):
     )
     result = await character_details(ctx, alias)
 
-    assert result["legends"] == ["Legendary Assassin Stance", "Legendary Renegade Stance"]
-    assert result["aquatic_legends"] == ["Legendary Assassin Stance"]
+    assassin = {"name": "Legendary Assassin Stance", "id": 20}
+    assert result["legends"] == [assassin, {"name": "Legendary Renegade Stance", "id": 50}]
+    assert result["aquatic_legends"] == [assassin]
     assert result["pets"] == {"terrestrial": ["Juvenile Jaguar", "Juvenile Wolf"], "aquatic": ["Juvenile Shark"]}
+
+
+async def test_get_specializations_returns_traits_with_ids(ctx):
+    respx.get(f"{BASE_URL}/specializations").respond(
+        200,
+        json=[
+            {
+                "id": 75,
+                "name": "Amalgam",
+                "profession": "Engineer",
+                "elite": True,
+                "minor_traits": [1],
+                "major_traits": [2],
+            }
+        ],
+    )
+    respx.get(f"{BASE_URL}/traits").respond(
+        200,
+        json=[
+            {"id": 1, "name": "Experimental Union", "tier": 1, "description": "Grants <c=@abilitytype>stances</c>."},
+            {"id": 2, "name": "Stainless Steel", "tier": 1, "description": ""},
+        ],
+    )
+    result = await get_specializations(ctx, [75, 9999])
+
+    spec = result["specializations"][0]
+    assert spec["minor_traits"] == [
+        {"id": 1, "name": "Experimental Union", "tier": "Adept", "description": "Grants stances."}
+    ]
+    assert spec["major_traits"][0]["id"] == 2
+    assert result["unknown_ids"] == [9999]
+
+
+async def test_get_skills_returns_recharge(ctx):
+    skill = {
+        "id": 5503,
+        "name": "Signet of Restoration",
+        "description": "Signet Passive: Heal.",
+        "slot": "Heal",
+        "professions": ["Elementalist"],
+        "facts": [{"type": "AttributeAdjust", "value": 3275}, {"type": "Recharge", "value": 20}],
+    }
+    respx.get(f"{BASE_URL}/skills").respond(200, json=[skill])
+    result = await get_skills(ctx, [5503])
+
+    assert result["skills"][0]["recharge"] == 20
+    assert result["skills"][0]["weapon_type"] is None
