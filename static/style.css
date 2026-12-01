@@ -120,11 +120,11 @@ h1 img { width: 1.2em; height: 1.2em; }
 #theme svg { width: 18px; height: 18px; }
 #theme[data-mode=dark] .moon, #theme[data-mode=light] .sun { display: none; }
 
-/* Manage keys menu */
+/* Header menus: Chats and Manage keys */
 
-#keys { position: relative; font-size: 0.9rem; }
+.dropdown { position: relative; font-size: 0.9rem; }
 
-#keys summary {
+.dropdown summary {
   color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -133,11 +133,11 @@ h1 img { width: 1.2em; height: 1.2em; }
   white-space: nowrap;
 }
 
-#keys summary::-webkit-details-marker { display: none; }
-#keys summary:hover, #keys[open] summary { color: var(--accent); }
-#keys summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+.dropdown summary::-webkit-details-marker { display: none; }
+.dropdown summary:hover, .dropdown[open] summary { color: var(--accent); }
+.dropdown summary:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
 
-#keys .menu {
+.dropdown .menu {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
@@ -153,10 +153,10 @@ h1 img { width: 1.2em; height: 1.2em; }
   box-shadow: var(--shadow);
 }
 
-#key-list { margin: 0 0 4px; padding: 0; list-style: none; }
-#key-list li { display: flex; align-items: center; gap: 4px; }
+.dropdown ul { max-height: 60vh; margin: 0 0 4px; padding: 0; overflow-y: auto; list-style: none; }
+.dropdown ul li { display: flex; align-items: center; gap: 4px; }
 
-#key-list button {
+.dropdown ul button {
   margin: 0;
   padding: 6px 8px;
   font: inherit;
@@ -168,13 +168,15 @@ h1 img { width: 1.2em; height: 1.2em; }
   box-shadow: none;
 }
 
-#key-list button:hover { background: var(--bg); filter: none; }
-#key-list .account { flex: 1; text-align: left; overflow-wrap: anywhere; }
-#key-list .account::before { content: "✓"; display: inline-block; width: 1.2em; color: var(--gold); visibility: hidden; }
-#key-list .account[aria-current]::before { visibility: visible; }
-#key-list .remove { color: var(--muted); font-size: 1.1rem; line-height: 1; }
-#key-list .remove:hover { color: var(--error); }
-#keys #add-key { display: block; margin: 4px 8px; }
+.dropdown ul button:hover { background: var(--bg); filter: none; }
+.dropdown ul .choice { flex: 1; text-align: left; overflow-wrap: anywhere; }
+.dropdown ul .choice::before { content: "✓"; display: inline-block; width: 1.2em; color: var(--gold); visibility: hidden; }
+.dropdown ul .choice[aria-current]::before { visibility: visible; }
+.dropdown ul .remove { color: var(--muted); font-size: 1.1rem; line-height: 1; }
+.dropdown ul .remove:hover { color: var(--error); }
+.dropdown .link { display: block; margin: 4px 8px; }
+.dropdown .choice small { display: block; padding-left: 1.2em; color: var(--muted); font-size: 0.8rem; }
+.dropdown .empty { margin: 4px 8px; color: var(--muted); }
 
 a { color: var(--link); text-underline-offset: 2px; }
 a:hover { color: var(--accent-hi); }

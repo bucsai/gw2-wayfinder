@@ -111,7 +111,7 @@ function renderKeys() {
     const isActive = entry.key === active?.key;
     const name = document.createElement("button");
     name.type = "button";
-    name.className = "account";
+    name.className = "choice";
     name.textContent = keyLabel(entry);
     if (isActive) name.setAttribute("aria-current", "true");
     name.addEventListener("click", () => {
@@ -180,15 +180,19 @@ function renderKeys() {
 })();
 
 document.addEventListener("DOMContentLoaded", () => {
-  const menu = document.getElementById("keys");
+  const menus = document.querySelectorAll(".dropdown");
   renderKeys();
   document.getElementById("add-key").addEventListener("click", () => { location.href = "/?add"; });
-  // composedPath, because removing a key re-renders the list and detaches the clicked button.
-  document.addEventListener("click", (e) => { if (!e.composedPath().includes(menu)) menu.open = false; });
+  // composedPath, because removing an item re-renders the list and detaches the clicked button.
+  document.addEventListener("click", (e) => {
+    for (const menu of menus) if (!e.composedPath().includes(menu)) menu.open = false;
+  });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && menu.open) {
-      menu.open = false;
-      menu.querySelector("summary").focus();
+    for (const menu of menus) {
+      if (e.key === "Escape" && menu.open) {
+        menu.open = false;
+        menu.querySelector("summary").focus();
+      }
     }
   });
 });

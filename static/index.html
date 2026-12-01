@@ -16,7 +16,16 @@
   <header>
     <h1><img src="logo.svg" alt="">GW2 Wayfinder</h1>
     <div class="actions">
-      <details id="keys" hidden>
+      <details id="chats" class="dropdown" hidden>
+        <summary>Chats</summary>
+        <div class="menu">
+          <button type="button" id="new-chat" class="link">New chat</button>
+          <ul id="chat-list"></ul>
+          <p id="no-chats" class="empty">Kept chats are listed here.</p>
+          <button type="button" id="delete-chats" class="link">Delete all kept chats</button>
+        </div>
+      </details>
+      <details id="keys" class="dropdown" hidden>
         <summary>Manage keys</summary>
         <div class="menu">
           <ul id="key-list"></ul>
@@ -50,8 +59,8 @@
       <form id="chat-form">
         <textarea id="message" rows="2" maxlength="2000" placeholder="Ask about the game or your account" required></textarea>
         <button type="submit">Send</button>
-        <label class="check"><input id="record" type="checkbox"><span>Help improve Wayfinder: keep my chat for 30 days
-          (<a href="privacy.html#transcripts">what is kept</a>)</span></label>
+        <label class="check"><input id="record" type="checkbox"><span>Keep my chats for 30 days, to find them under Chats and to help
+          improve Wayfinder (<a href="privacy.html#transcripts">what is kept</a>)</span></label>
       </form>
     </section>
   </main>
