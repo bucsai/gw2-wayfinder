@@ -321,9 +321,10 @@ button.link:hover { color: var(--accent); }
 #chat-form {
   position: sticky;
   bottom: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto;
   gap: 8px;
-  align-items: flex-start;
+  align-items: start;
   margin-top: 16px;
   padding: 12px 0 16px;
   background: linear-gradient(transparent, var(--bg) 30%);
@@ -331,6 +332,7 @@ button.link:hover { color: var(--accent); }
 
 #chat-form textarea { background: var(--card); box-shadow: var(--shadow); }
 #chat-form button { margin: 0; height: 48px; }
+#chat-form label.check { grid-column: 1 / -1; margin: 0; font-size: 0.875rem; }
 
 @keyframes pulse {
   0%, 100% { opacity: 0.3; transform: scale(0.85); }

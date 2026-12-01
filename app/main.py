@@ -1,5 +1,7 @@
+import asyncio
 import json
 import logging
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -15,6 +17,7 @@ from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import SessionStore, load_session, transcript
 from app.tools import Deps
+from app.transcripts import Record, Transcripts
 from app.wiki import WikiClient
 
 log = logging.getLogger("wayfinder")
@@ -30,12 +33,21 @@ SECURITY_HEADERS = {
 async def lifespan(app: FastAPI):
     if config.TRACING:
         tracing.setup()
-    with Cache(config.DATA_DIR / "cache.db") as cache:
+    with Cache(config.DATA_DIR / "cache.db") as cache, Transcripts(config.DATA_DIR / "transcripts.db") as transcripts:
+        purge = asyncio.create_task(_purge_daily(transcripts))
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": config.USER_AGENT}) as http:
             app.state.gw2 = GW2Client(http, cache)
             app.state.wiki = WikiClient(http, cache)
             app.state.sessions = SessionStore()
+            app.state.transcripts = transcripts
             yield
+        purge.cancel()
+
+
+async def _purge_daily(transcripts: Transcripts) -> None:
+    while True:
+        transcripts.purge()
+        await asyncio.sleep(86400)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -56,6 +68,7 @@ class SessionRequest(BaseModel):
 
 class ChatRequest(SessionRequest):
     message: str = Field(min_length=1, max_length=2000)
+    record: bool = False  # the user opted in to keeping this answer as a transcript
 
 
 @app.get("/healthz")
@@ -102,34 +115,56 @@ async def chat(request: Request, body: ChatRequest, x_gw2_key: str = Header()):
     # Taken here, not in the stream, so a second request cannot slip in before the stream starts.
     sessions.start_run(key)
     deps = Deps(state.gw2, state.wiki, key, session)
-    return StreamingResponse(_stream(deps, body.message, sessions), media_type="application/x-ndjson")
+    transcripts = state.transcripts if body.record else None
+    return StreamingResponse(_stream(deps, body.message, sessions, transcripts), media_type="application/x-ndjson")
 
 
-async def _stream(deps: Deps, message: str, sessions: SessionStore):
+async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts: Transcripts | None):
     """Stream NDJSON events. Text is sent per line so aliases can be restored to real names."""
     session = deps.session
+    record = Record(session.chat_id, config.MODEL, session.pseudo.scrub(message))
+    started = time.monotonic()
     buffer = ""
     try:
         async for kind, value in agent.run(deps, message):
             if kind == "tool":
+                record.tools.append(value)
                 yield _event(tool=value)
-                continue
-            buffer += value
-            lines, newline, buffer = buffer.rpartition("\n")
-            if newline:
-                yield _event(text=session.pseudo.restore(lines + newline))
+            elif kind == "result":
+                usage = value.usage
+                record.input_tokens, record.output_tokens = usage.input_tokens, usage.output_tokens
+                record.messages = value.new_messages_json().decode()
+            else:
+                record.answer += value
+                buffer += value
+                lines, newline, buffer = buffer.rpartition("\n")
+                if newline:
+                    yield _event(text=session.pseudo.restore(lines + newline))
         if buffer:
             yield _event(text=session.pseudo.restore(buffer))
-    except ContentFilterError:
+    except ContentFilterError as e:
+        record.error = type(e).__name__
         yield _event(error="Sorry, I can't help with that request.")
-    except UsageLimitExceeded:
+    except UsageLimitExceeded as e:
+        record.error = type(e).__name__
         yield _event(error="That question needed too many steps. Try a narrower question.")
     except Exception as e:
+        record.error = type(e).__name__
         # Log the type only. Messages can contain player data.
-        log.error("Chat failed: %s", type(e).__name__)
+        log.error("Chat failed: %s", record.error)
         yield _event(error="Something went wrong. Please try again.")
     finally:
         sessions.end_run(deps.key)
+        if transcripts:
+            record.duration = time.monotonic() - started
+            _save(transcripts, record)
+
+
+def _save(transcripts: Transcripts, record: Record) -> None:
+    try:
+        transcripts.add(record)
+    except Exception as e:
+        log.error("Saving transcript failed: %s", type(e).__name__)
 
 
 def _event(**data) -> str:

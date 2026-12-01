@@ -30,6 +30,7 @@ class Session:
     guilds: dict[str, str]  # guild id -> real name
     history: list = field(default_factory=list)
     wiki_fetches: int = 0
+    chat_id: str = field(default_factory=lambda: secrets.token_hex(8))  # for transcripts, not linked to the key
     last_used: float = field(default_factory=time.time)
 
 
