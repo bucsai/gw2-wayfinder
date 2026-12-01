@@ -16,31 +16,51 @@ async function startSession(key) {
   return data;
 }
 
-// Load the chat of an earlier session in this tab. Returns false if the session has expired.
-async function resumeSession(key, id) {
-  const response = await fetch("/api/history", {
+function post(path, body, key = apiKey) {
+  return fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-GW2-Key": key },
-    body: JSON.stringify({ session_id: id }),
+    body: JSON.stringify({ session_id: sessionId, ...body }),
   });
+}
+
+// Load the chat of an earlier session in this tab. Returns false if the session has expired.
+async function resumeSession(key, id) {
+  const response = await post("/api/history", { session_id: id }, key);
   if (!response.ok) return false;
   const { account, messages } = await response.json();
   apiKey = key;
   sessionId = id;
   setKeyLabel(key, account);
-  for (const { role, text } of messages) {
-    if (role === "user") addMessage("user").textContent = text;
-    else render(addMessage("assistant"), text);
-  }
-  if (messages.length) $("message").placeholder = "";
+  showMessages(messages);
   return true;
+}
+
+// Also called by the Chats menu in site.js.
+function showMessages(messages) {
+  $("messages").replaceChildren();
+  for (const { role, text, transcript, rating } of messages) {
+    if (role === "user") addMessage("user").textContent = text;
+    else {
+      const reply = addMessage("assistant");
+      render(reply, text);
+      if (transcript) reply.after(ratingButtons(transcript, rating));
+    }
+  }
+  $("message").placeholder = messages.length ? "" : "Ask about the game or your account";
 }
 
 function showChat() {
   $("key-form").hidden = true;
   $("chat").hidden = false;
   renderKeys();
+  renderChats();
   $("message").focus();
+}
+
+// Called by the Chats menu in site.js.
+function answering() {
+  return $("chat-form").querySelector("button").disabled;
 }
 
 function addMessage(cls) {
@@ -60,11 +80,7 @@ function setStatus(text) {
 }
 
 async function postChat(message) {
-  return fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-GW2-Key": apiKey },
-    body: JSON.stringify({ session_id: sessionId, message, record: $("record").checked }),
-  });
+  return post("/api/chat", { message, record: $("record").checked });
 }
 
 async function send(message) {
@@ -106,13 +122,14 @@ async function send(message) {
         reply.append(errorText(event.error));
       } else if (event.transcript) {
         reply.after(ratingButtons(event.transcript));
+        renderChats();
       }
     }
   }
 }
 
 // 👍/👎 for a kept answer. Clicking the selected one again clears it.
-function ratingButtons(transcriptId) {
+function ratingButtons(transcriptId, selected = null) {
   const div = document.createElement("div");
   div.className = "rating";
   for (const [value, label, title] of [["up", "👍", "Good answer"], ["down", "👎", "Bad answer"]]) {
@@ -121,14 +138,10 @@ function ratingButtons(transcriptId) {
     button.textContent = label;
     button.title = title;
     button.setAttribute("aria-label", title);
-    button.setAttribute("aria-pressed", "false");
+    button.setAttribute("aria-pressed", String(value === selected));
     button.addEventListener("click", async () => {
       const rating = button.getAttribute("aria-pressed") === "true" ? null : value;
-      const response = await fetch("/api/rating", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-GW2-Key": apiKey },
-        body: JSON.stringify({ session_id: sessionId, transcript_id: transcriptId, rating }),
-      }).catch(() => null);
+      const response = await post("/api/rating", { transcript_id: transcriptId, rating }).catch(() => null);
       if (!response?.ok) return;
       for (const b of div.children) b.setAttribute("aria-pressed", String(b === button && rating !== null));
     });

@@ -1,12 +1,14 @@
 """In-memory chat sessions. Nothing here is written to disk."""
 
 import hashlib
+import hmac
 import secrets
 import time
 from dataclasses import dataclass, field
 
 from pydantic_ai.messages import TextPart, UserPromptPart
 
+from app import config
 from app.anonymize import Pseudonymizer
 from app.gw2 import GW2Client
 
@@ -21,6 +23,15 @@ def key_hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+def user_id(account_id: str) -> str:
+    """Pseudonymous user ID for kept chats. The same for all keys of an account, and not linkable without the secret."""
+    return hmac.new(config.USER_ID_SECRET.encode(), account_id.encode(), "sha256").hexdigest()
+
+
+def new_chat_id() -> str:
+    return secrets.token_hex(8)
+
+
 @dataclass
 class Session:
     key_hash: str
@@ -28,9 +39,11 @@ class Session:
     permissions: set[str]
     pseudo: Pseudonymizer
     guilds: dict[str, str]  # guild id -> real name
+    user_id: str
     history: list = field(default_factory=list)
+    kept: dict[int, int] = field(default_factory=dict)  # history index where a kept answer starts -> transcript id
     wiki_fetches: int = 0
-    chat_id: str = field(default_factory=lambda: secrets.token_hex(8))  # for transcripts, not linked to the key
+    chat_id: str = field(default_factory=new_chat_id)
     last_used: float = field(default_factory=time.time)
 
 
@@ -49,23 +62,30 @@ async def load_session(gw2: GW2Client, key: str) -> Session:
         guild = await gw2.get(f"/guild/{guild_id}", key=key)
         guilds[guild_id] = guild["name"]
         pseudo.alias(guild["name"], "guild")
-    return Session(key_hash(key), account["name"], permissions, pseudo, guilds)
+    return Session(key_hash(key), account["name"], permissions, pseudo, guilds, user_id(account["id"]))
 
 
-def transcript(session: Session) -> list[dict[str, str]]:
-    """The chat so far as user and assistant turns, with real names restored. Tool calls are left out."""
-    turns: list[dict[str, str]] = []
-    for message in session.history:
+def transcript(session: Session, ratings: dict[int, str | None]) -> list[dict]:
+    """The chat so far as user and assistant turns, with real names restored. Tool calls are left out.
+
+    Kept answers that still exist get their transcript id and their rating from ratings.
+    """
+    turns: list[dict] = []
+    kept_id = None
+    for i, message in enumerate(session.history):
         for part in message.parts:
             if isinstance(part, UserPromptPart) and isinstance(part.content, str):
                 turns.append({"role": "user", "text": part.content})
+                kept_id = session.kept.get(i)
             elif isinstance(part, TextPart) and part.content:
                 # Text parts of one answer are joined the same way they are streamed.
                 if turns and turns[-1]["role"] == "assistant":
                     turns[-1]["text"] += "\n\n" + part.content
                 else:
                     turns.append({"role": "assistant", "text": part.content})
-    return [{"role": turn["role"], "text": session.pseudo.restore(turn["text"])} for turn in turns]
+                    if kept_id in ratings:
+                        turns[-1] |= {"transcript": kept_id, "rating": ratings[kept_id]}
+    return [{**turn, "text": session.pseudo.restore(turn["text"])} for turn in turns]
 
 
 class SessionStore:
