@@ -9,12 +9,15 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from app import agent as agent_module
 from app import config
 from app.gw2 import BASE_URL
+from app.sessions import user_id
+from app.transcripts import Record
 from tests.test_agent import KEY, REAL_NAMES, gw2_api
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "USER_ID_SECRET", "test-secret")
     with respx.mock:
         respx.route(host="testserver").pass_through()
         respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api)
@@ -170,6 +173,84 @@ def test_failed_answer_is_recorded_with_error_type(client):
     assert '"error"' in response.text
     [row] = chat_rows(client)
     assert row[5] == "RuntimeError" and row[6] is None
+
+
+def post(client, path: str, session_id: str, **body):
+    return client.post(path, headers={"X-GW2-Key": KEY}, json={"session_id": session_id, **body})
+
+
+def say(client, session_id: str, message: str, record: bool = True) -> list[dict]:
+    with agent_module.agent.override(model=FunctionModel(stream_function=reply)):
+        response = post(client, "/api/chat", session_id, message=message, record=record)
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_kept_chats_can_be_listed_opened_and_deleted(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    say(client, session_id, "Where is Zoe Lightfoot?")
+    first = post(client, "/api/chats", session_id).json()["current"]
+    say(client, session_id, "And Bob Stone?")
+    post(client, "/api/chats/open", session_id, chat_id=None)
+    say(client, session_id, "Not kept", record=False)
+    say(client, session_id, "Second chat")
+
+    chats = post(client, "/api/chats", session_id).json()["chats"]
+    assert [c["title"] for c in chats] == ["Second chat", "Where is Zoe Lightfoot?"]
+    assert chats[1]["id"] == first
+
+    # A new session, as after a reload: the old chat continues with its history.
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    messages = post(client, "/api/chats/open", session_id, chat_id=first).json()["messages"]
+    assert [m["text"] for m in messages] == [
+        "Where is Zoe Lightfoot?",
+        "Hello Zoe Lightfoot\nof Knights of Ascalon",
+        "And Bob Stone?",
+        "Hello Zoe Lightfoot\nof Knights of Ascalon",
+    ]
+    assert messages[1]["transcript"] and messages[1]["rating"] is None
+    assert rate(client, session_id, messages[1]["transcript"], "up").status_code == 200
+    seen = []
+
+    async def model(history, info: AgentInfo):
+        seen.append(repr(history))
+        yield "ok"
+
+    with agent_module.agent.override(model=FunctionModel(stream_function=model)):
+        post(client, "/api/chat", session_id, message="Third", record=True)
+    assert "Character_B" in seen[0] and "Bob Stone" not in seen[0]
+    assert len(client.app.state.transcripts.chat(client.app.state.sessions.sessions[session_id].user_id, first)) == 3
+
+    assert post(client, "/api/chats/delete", session_id).json() == {"deleted": 4}
+    assert post(client, "/api/chats", session_id).json()["chats"] == []
+    assert post(client, "/api/chats/open", session_id, chat_id=first).status_code == 404
+
+
+def test_chats_of_other_users_cannot_be_opened(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    client.app.state.transcripts.add(Record("other", "m", "hi", user_id="someone-else"))
+    assert post(client, "/api/chats", session_id).json()["chats"] == []
+    assert post(client, "/api/chats/open", session_id, chat_id="other").status_code == 404
+    assert post(client, "/api/chats/delete", session_id).json() == {"deleted": 0}
+    other_key = client.post("/api/chats", headers={"X-GW2-Key": "other"}, json={"session_id": session_id})
+    assert other_key.status_code == 401
+
+
+def test_user_id_depends_on_account_and_secret(monkeypatch):
+    monkeypatch.setattr(config, "USER_ID_SECRET", "a")
+    first = user_id("account-guid")
+    assert first == user_id("account-guid") != user_id("other-guid")
+    assert "account-guid" not in first
+    monkeypatch.setattr(config, "USER_ID_SECRET", "b")
+    assert user_id("account-guid") != first
+
+
+def test_server_needs_user_id_secret(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "USER_ID_SECRET", "")
+    from app.main import app
+
+    with pytest.raises(RuntimeError, match="USER_ID_SECRET"), TestClient(app):
+        pass
 
 
 def test_new_sessions_are_rate_limited(client):

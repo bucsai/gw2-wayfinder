@@ -1,12 +1,14 @@
 """In-memory chat sessions. Nothing here is written to disk."""
 
 import hashlib
+import hmac
 import secrets
 import time
 from dataclasses import dataclass, field
 
 from pydantic_ai.messages import TextPart, UserPromptPart
 
+from app import config
 from app.anonymize import Pseudonymizer
 from app.gw2 import GW2Client
 
@@ -21,6 +23,15 @@ def key_hash(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 
+def user_id(account_id: str) -> str:
+    """Pseudonymous user ID for kept chats. The same for all keys of an account, and not linkable without the secret."""
+    return hmac.new(config.USER_ID_SECRET.encode(), account_id.encode(), "sha256").hexdigest()
+
+
+def new_chat_id() -> str:
+    return secrets.token_hex(8)
+
+
 @dataclass
 class Session:
     key_hash: str
@@ -28,9 +39,10 @@ class Session:
     permissions: set[str]
     pseudo: Pseudonymizer
     guilds: dict[str, str]  # guild id -> real name
+    user_id: str
     history: list = field(default_factory=list)
     wiki_fetches: int = 0
-    chat_id: str = field(default_factory=lambda: secrets.token_hex(8))  # for transcripts, not linked to the key
+    chat_id: str = field(default_factory=new_chat_id)
     last_used: float = field(default_factory=time.time)
 
 
@@ -49,7 +61,7 @@ async def load_session(gw2: GW2Client, key: str) -> Session:
         guild = await gw2.get(f"/guild/{guild_id}", key=key)
         guilds[guild_id] = guild["name"]
         pseudo.alias(guild["name"], "guild")
-    return Session(key_hash(key), account["name"], permissions, pseudo, guilds)
+    return Session(key_hash(key), account["name"], permissions, pseudo, guilds, user_id(account["id"]))
 
 
 def transcript(session: Session) -> list[dict[str, str]]:

@@ -12,11 +12,12 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ContentFilterError, UsageLimitExceeded
+from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from app import agent, config
 from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
-from app.sessions import SessionStore, load_session, transcript
+from app.sessions import Session, SessionStore, load_session, new_chat_id, transcript
 from app.tools import Deps
 from app.transcripts import Record, Transcripts
 from app.wiki import WikiClient
@@ -32,6 +33,8 @@ SECURITY_HEADERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not config.USER_ID_SECRET:
+        raise RuntimeError("USER_ID_SECRET is not set.")
     with Cache(config.DATA_DIR / "cache.db") as cache, Transcripts(config.DATA_DIR / "transcripts.db") as transcripts:
         purge = asyncio.create_task(_purge_daily(transcripts))
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": config.USER_AGENT}) as http:
@@ -70,9 +73,20 @@ class ChatRequest(SessionRequest):
     record: bool = False  # the user opted in to keeping this answer as a transcript
 
 
+class OpenChatRequest(SessionRequest):
+    chat_id: str | None  # None starts a new chat
+
+
 class RatingRequest(SessionRequest):
     transcript_id: int
     rating: Literal["up", "down"] | None
+
+
+def _session(request: Request, session_id: str, key: str) -> Session:
+    session = request.app.state.sessions.get(session_id, key.strip())
+    if session is None:
+        raise HTTPException(401, "Session expired.")
+    return session
 
 
 @app.get("/healthz")
@@ -96,9 +110,7 @@ async def create_session(request: Request, x_gw2_key: str = Header()):
 
 @app.post("/api/history")
 async def history(request: Request, body: SessionRequest, x_gw2_key: str = Header()):
-    session = request.app.state.sessions.get(body.session_id, x_gw2_key.strip())
-    if session is None:
-        raise HTTPException(401, "Session expired.")
+    session = _session(request, body.session_id, x_gw2_key)
     return {"account": session.account, "messages": transcript(session)}
 
 
@@ -106,9 +118,7 @@ async def history(request: Request, body: SessionRequest, x_gw2_key: str = Heade
 async def chat(request: Request, body: ChatRequest, x_gw2_key: str = Header()):
     state = request.app.state
     key = x_gw2_key.strip()
-    session = state.sessions.get(body.session_id, key)
-    if session is None:
-        raise HTTPException(401, "Session expired.")
+    session = _session(request, body.session_id, key)
     sessions = state.sessions
     if sessions.running(key):
         raise HTTPException(409, "Wait for the current answer to finish.")
@@ -125,19 +135,62 @@ async def chat(request: Request, body: ChatRequest, x_gw2_key: str = Header()):
 
 @app.post("/api/rating")
 async def rate(request: Request, body: RatingRequest, x_gw2_key: str = Header()):
-    session = request.app.state.sessions.get(body.session_id, x_gw2_key.strip())
-    if session is None:
-        raise HTTPException(401, "Session expired.")
+    session = _session(request, body.session_id, x_gw2_key)
     # Only rows of this session's chat can be rated.
     if not request.app.state.transcripts.rate(body.transcript_id, session.chat_id, body.rating):
         raise HTTPException(404, "Answer not found.")
     return {"rating": body.rating}
 
 
+@app.post("/api/chats")
+async def list_chats(request: Request, body: SessionRequest, x_gw2_key: str = Header()):
+    """The user's kept chats. Only titles, so no old chat reaches the model unless the user opens it."""
+    session = _session(request, body.session_id, x_gw2_key)
+    chats = request.app.state.transcripts.chats(session.user_id)
+    restore = session.pseudo.restore
+    return {
+        "current": session.chat_id,
+        "chats": [{"id": chat_id, "title": restore(title)[:80], "time": last} for chat_id, title, last in chats],
+    }
+
+
+@app.post("/api/chats/open")
+async def open_chat(request: Request, body: OpenChatRequest, x_gw2_key: str = Header()):
+    """Continue a kept chat, or start a new one. The chat's messages become the model's history."""
+    session = _session(request, body.session_id, x_gw2_key)
+    if request.app.state.sessions.running(x_gw2_key.strip()):
+        raise HTTPException(409, "Wait for the current answer to finish.")
+    if body.chat_id is None:
+        session.chat_id, session.history = new_chat_id(), []
+        return {"messages": []}
+    turns = request.app.state.transcripts.chat(session.user_id, body.chat_id)
+    if not turns:
+        raise HTTPException(404, "Chat not found.")
+    session.chat_id = body.chat_id
+    session.history = [m for t in turns if t.messages for m in ModelMessagesTypeAdapter.validate_json(t.messages)]
+    restore = session.pseudo.restore
+    messages = []
+    for t in turns:
+        messages.append({"role": "user", "text": restore(t.message)})
+        messages.append({"role": "assistant", "text": restore(t.answer), "transcript": t.id, "rating": t.rating})
+    return {"messages": messages}
+
+
+@app.post("/api/chats/delete")
+async def delete_chats(request: Request, body: SessionRequest, x_gw2_key: str = Header()):
+    """Delete all kept chats of the user and start a new chat."""
+    session = _session(request, body.session_id, x_gw2_key)
+    if request.app.state.sessions.running(x_gw2_key.strip()):
+        raise HTTPException(409, "Wait for the current answer to finish.")
+    deleted = request.app.state.transcripts.delete_user(session.user_id)
+    session.chat_id, session.history = new_chat_id(), []
+    return {"deleted": deleted}
+
+
 async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts: Transcripts | None):
     """Stream NDJSON events. Text is sent per line so aliases can be restored to real names."""
     session = deps.session
-    record = Record(session.chat_id, config.MODEL, session.pseudo.scrub(message))
+    record = Record(session.chat_id, config.MODEL, session.pseudo.scrub(message), user_id=session.user_id)
     started = time.monotonic()
     buffer = ""
     try:

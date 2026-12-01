@@ -1,4 +1,7 @@
-"""Opt-in chat transcripts for tuning. Stores only what the model saw, scrubbed, and deletes rows after 30 days."""
+"""Opt-in chat transcripts, for the user's chat list and for tuning.
+
+Stores only what the model saw, scrubbed, and deletes rows after 30 days.
+"""
 
 import json
 import re
@@ -10,6 +13,7 @@ from pathlib import Path
 from app.anonymize import KEY_PATTERN
 
 RETENTION = 30 * 86400  # seconds
+MAX_CHATS = 50  # listed per user
 EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 SCHEMA = """
@@ -26,7 +30,8 @@ CREATE TABLE IF NOT EXISTS transcripts (
     duration REAL NOT NULL,
     error TEXT,
     rating TEXT,
-    messages TEXT
+    messages TEXT,
+    user_id TEXT
 )
 """
 
@@ -50,6 +55,16 @@ class Record:
     duration: float = 0.0
     error: str | None = None
     messages: str | None = None  # this run's messages as JSON
+    user_id: str | None = None
+
+
+@dataclass
+class Turn:
+    id: int
+    message: str
+    answer: str
+    rating: str | None
+    messages: str | None
 
 
 class Transcripts:
@@ -59,6 +74,10 @@ class Transcripts:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute(SCHEMA)
+        # Databases from before user IDs lack the column.
+        if "user_id" not in {row[1] for row in self.db.execute("PRAGMA table_info(transcripts)")}:
+            self.db.execute("ALTER TABLE transcripts ADD COLUMN user_id TEXT")
+        self.db.execute("CREATE INDEX IF NOT EXISTS transcripts_user ON transcripts (user_id, chat_id)")
 
     def close(self) -> None:
         self.db.close()
@@ -73,7 +92,7 @@ class Transcripts:
         with self.db:
             cursor = self.db.execute(
                 "INSERT INTO transcripts (created_at, chat_id, model, message, answer, tools, input_tokens, "
-                "output_tokens, duration, error, messages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "output_tokens, duration, error, messages, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     time.time(),
                     record.chat_id,
@@ -86,6 +105,7 @@ class Transcripts:
                     record.duration,
                     record.error,
                     scrub(record.messages) if record.messages else None,
+                    record.user_id,
                 ),
             )
         return cursor.lastrowid or 0
@@ -97,6 +117,34 @@ class Transcripts:
                 "UPDATE transcripts SET rating = ? WHERE id = ? AND chat_id = ?", (rating, row_id, chat_id)
             )
         return cursor.rowcount == 1
+
+    def chats(self, user_id: str) -> list[tuple[str, str, float]]:
+        """The user's chats as (chat id, first message, time of the last answer), newest first."""
+        return self.db.execute(
+            """
+            SELECT chat_id, message, last FROM (
+                SELECT chat_id, message, MAX(created_at) OVER chat AS last, ROW_NUMBER() OVER chat_order AS n
+                FROM transcripts WHERE user_id = ?
+                WINDOW chat AS (PARTITION BY chat_id), chat_order AS (PARTITION BY chat_id ORDER BY created_at)
+            )
+            WHERE n = 1 ORDER BY last DESC LIMIT ?
+            """,
+            (user_id, MAX_CHATS),
+        ).fetchall()
+
+    def chat(self, user_id: str, chat_id: str) -> list[Turn]:
+        """The answers of one of the user's chats, in order."""
+        rows = self.db.execute(
+            "SELECT id, message, answer, rating, messages FROM transcripts WHERE user_id = ? AND chat_id = ? "
+            "ORDER BY created_at",
+            (user_id, chat_id),
+        )
+        return [Turn(*row) for row in rows]
+
+    def delete_user(self, user_id: str) -> int:
+        """Delete all rows of the user. Returns the number deleted."""
+        with self.db:
+            return self.db.execute("DELETE FROM transcripts WHERE user_id = ?", (user_id,)).rowcount
 
     def purge(self) -> int:
         """Delete rows older than the retention period. Returns the number deleted."""
