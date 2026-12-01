@@ -138,9 +138,8 @@
   position: absolute;
   inset: -24px calc(50% - 50vw) 0;
   z-index: -1;
-  backdrop-filter: blur(6px);
-  background: color-mix(in srgb, var(--bg) 75%, transparent);
-  mask: linear-gradient(transparent, black 45%, black 85%, transparent);
+  backdrop-filter: blur(16px);
+  mask: linear-gradient(transparent, black 30px, black calc(100% - 12px), transparent);
 }
 
 #chat-form textarea {
