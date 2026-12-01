@@ -225,6 +225,25 @@ def test_kept_chats_can_be_listed_opened_and_deleted(client):
     assert post(client, "/api/chats/open", session_id, chat_id=first).status_code == 404
 
 
+def test_history_includes_ratings_of_kept_answers(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    kept = say(client, session_id, "kept")[-1]["transcript"]
+    say(client, session_id, "not kept", record=False)
+    rate(client, session_id, kept, "up")
+
+    def answers():
+        messages = post(client, "/api/history", session_id).json()["messages"]
+        return [{k: v for k, v in m.items() if k != "text"} for m in messages if m["role"] == "assistant"]
+
+    assert answers() == [{"role": "assistant", "transcript": kept, "rating": "up"}, {"role": "assistant"}]
+    chat_id = post(client, "/api/chats", session_id).json()["current"]
+    post(client, "/api/chats/open", session_id, chat_id=None)
+    post(client, "/api/chats/open", session_id, chat_id=chat_id)
+    assert answers() == [{"role": "assistant", "transcript": kept, "rating": "up"}]
+    post(client, "/api/chats/delete", session_id)
+    assert answers() == []
+
+
 def test_chats_of_other_users_cannot_be_opened(client):
     session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
     client.app.state.transcripts.add(Record("other", "m", "hi", user_id="someone-else"))

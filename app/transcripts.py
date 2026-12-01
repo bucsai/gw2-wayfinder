@@ -141,6 +141,11 @@ class Transcripts:
         )
         return [Turn(*row) for row in rows]
 
+    def ratings(self, ids: list[int]) -> dict[int, str | None]:
+        """Ratings of the rows with these ids. Deleted rows are left out."""
+        marks = ",".join("?" * len(ids))
+        return dict(self.db.execute(f"SELECT id, rating FROM transcripts WHERE id IN ({marks})", ids).fetchall())
+
     def delete_user(self, user_id: str) -> int:
         """Delete all rows of the user. Returns the number deleted."""
         with self.db:

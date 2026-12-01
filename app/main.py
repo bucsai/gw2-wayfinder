@@ -111,7 +111,8 @@ async def create_session(request: Request, x_gw2_key: str = Header()):
 @app.post("/api/history")
 async def history(request: Request, body: SessionRequest, x_gw2_key: str = Header()):
     session = _session(request, body.session_id, x_gw2_key)
-    return {"account": session.account, "messages": transcript(session)}
+    ratings = request.app.state.transcripts.ratings(list(session.kept.values()))
+    return {"account": session.account, "messages": transcript(session, ratings)}
 
 
 @app.post("/api/chat")
@@ -161,13 +162,16 @@ async def open_chat(request: Request, body: OpenChatRequest, x_gw2_key: str = He
     if request.app.state.sessions.running(x_gw2_key.strip()):
         raise HTTPException(409, "Wait for the current answer to finish.")
     if body.chat_id is None:
-        session.chat_id, session.history = new_chat_id(), []
+        session.chat_id, session.history, session.kept = new_chat_id(), [], {}
         return {"messages": []}
     turns = request.app.state.transcripts.chat(session.user_id, body.chat_id)
     if not turns:
         raise HTTPException(404, "Chat not found.")
-    session.chat_id = body.chat_id
-    session.history = [m for t in turns if t.messages for m in ModelMessagesTypeAdapter.validate_json(t.messages)]
+    session.chat_id, session.history, session.kept = body.chat_id, [], {}
+    for t in turns:
+        if t.messages:
+            session.kept[len(session.history)] = t.id
+            session.history += ModelMessagesTypeAdapter.validate_json(t.messages)
     restore = session.pseudo.restore
     messages = []
     for t in turns:
@@ -183,7 +187,7 @@ async def delete_chats(request: Request, body: SessionRequest, x_gw2_key: str = 
     if request.app.state.sessions.running(x_gw2_key.strip()):
         raise HTTPException(409, "Wait for the current answer to finish.")
     deleted = request.app.state.transcripts.delete_user(session.user_id)
-    session.chat_id, session.history = new_chat_id(), []
+    session.chat_id, session.history, session.kept = new_chat_id(), [], {}
     return {"deleted": deleted}
 
 
@@ -192,6 +196,7 @@ async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts:
     session = deps.session
     record = Record(session.chat_id, config.MODEL, session.pseudo.scrub(message), user_id=session.user_id)
     started = time.monotonic()
+    run_start = len(session.history)
     buffer = ""
     try:
         async for kind, value in agent.run(deps, message):
@@ -228,6 +233,8 @@ async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts:
         if transcripts:
             record.duration = time.monotonic() - started
             row_id = _save(transcripts, record)
+    if row_id and record.messages:
+        session.kept[run_start] = row_id
     if row_id:
         yield _event(transcript=row_id)  # lets the user rate this answer
 
