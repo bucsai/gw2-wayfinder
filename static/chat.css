@@ -80,6 +80,8 @@
 /* Game icons, sized to the text like the coins. answer.js keeps each icon on the line of a word next to it. */
 .with-icon { white-space: nowrap; }
 .answer .icon { width: 1.3em; height: 1.3em; vertical-align: -0.3em; border-radius: 3px; }
+/* The wiki's profession icons fill their image. Crafting icons have a margin, so match their visible size. */
+.answer .icon[src^="/icons/profession/"] { padding: 0.22em; box-sizing: border-box; }
 
 /* Coin amounts such as 12g 48s 30c. app.js finds them in the text. */
 .coins { white-space: nowrap; font-variant-numeric: tabular-nums; }
