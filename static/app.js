@@ -63,7 +63,7 @@ async function postChat(message) {
   return fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-GW2-Key": apiKey },
-    body: JSON.stringify({ session_id: sessionId, message }),
+    body: JSON.stringify({ session_id: sessionId, message, record: $("record").checked }),
   });
 }
 
@@ -172,6 +172,15 @@ async function resume(key) {
     $("key-error").hidden = false;
   }
 }
+
+// Transcript opt-in, remembered on this device.
+try { $("record").checked = localStorage.getItem("record") === "1"; } catch {}
+$("record").addEventListener("change", () => {
+  try {
+    if ($("record").checked) localStorage.setItem("record", "1");
+    else localStorage.removeItem("record");
+  } catch {}
+});
 
 // "?add" comes from "Add a key" in the header menu: show the key form even if a key is stored.
 const stored = loadKey();

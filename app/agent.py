@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from typing import Any
 
 from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic_ai.messages import (
@@ -50,8 +51,11 @@ def missing_permissions(ctx: RunContext[Deps]) -> str:
     )
 
 
-async def run(deps: Deps, message: str) -> AsyncIterator[tuple[str, str]]:
-    """Run the agent and yield ("text", chunk) and ("tool", name) events. Text is still pseudonymized."""
+async def run(deps: Deps, message: str) -> AsyncIterator[tuple[str, Any]]:
+    """Run the agent and yield ("text", chunk), ("tool", name) and finally ("result", AgentRunResult) events.
+
+    Text is still pseudonymized.
+    """
     session = deps.session
     prompt = session.pseudo.scrub(message)
     wrote_text = False
@@ -70,3 +74,4 @@ async def run(deps: Deps, message: str) -> AsyncIterator[tuple[str, str]]:
                 yield "tool", event.part.tool_name
             elif isinstance(event, AgentRunResultEvent):
                 session.history = event.result.all_messages()
+                yield "result", event.result

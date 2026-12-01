@@ -3,12 +3,13 @@ import json
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from app import agent as agent_module
 from app import config
 from app.gw2 import BASE_URL
-from tests.test_agent import KEY, gw2_api
+from tests.test_agent import KEY, REAL_NAMES, gw2_api
 
 
 @pytest.fixture
@@ -61,6 +62,67 @@ def test_history_returns_chat_with_real_names(client):
     }
     response = client.post("/api/history", headers={"X-GW2-Key": "other"}, json={"session_id": session_id})
     assert response.status_code == 401
+
+
+async def tool_reply(messages, info: AgentInfo):
+    if not any(isinstance(p, ToolReturnPart) for m in messages for p in m.parts):
+        yield {0: DeltaToolCall("character_details", json.dumps({"character": "Character_A"}), tool_call_id="1")}
+    else:
+        yield "Character_A of Guild_A is a Ranger."
+
+
+def chat_rows(client) -> list:
+    return client.app.state.transcripts.db.execute(
+        "SELECT chat_id, message, answer, tools, input_tokens, error, messages FROM transcripts"
+    ).fetchall()
+
+
+def test_chat_is_not_recorded_without_opt_in(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    with agent_module.agent.override(model=FunctionModel(stream_function=reply)):
+        client.post("/api/chat", headers={"X-GW2-Key": KEY}, json={"session_id": session_id, "message": "hi"})
+        client.post(
+            "/api/chat", headers={"X-GW2-Key": KEY}, json={"session_id": session_id, "message": "hi", "record": False}
+        )
+    assert chat_rows(client) == []
+
+
+def test_recorded_chat_has_no_real_names_or_key(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    message = f"What is Zoe Lightfoot of Knights of Ascalon? Mail wanderer@example.com, key {KEY}"
+    with agent_module.agent.override(model=FunctionModel(stream_function=tool_reply)):
+        response = client.post(
+            "/api/chat", headers={"X-GW2-Key": KEY}, json={"session_id": session_id, "message": message, "record": True}
+        )
+    assert "Zoe Lightfoot of Knights of Ascalon is a Ranger." in response.text
+
+    [row] = chat_rows(client)
+    chat_id, stored_message, answer, tools, input_tokens, error, messages = row
+    assert len(chat_id) == 16
+    assert stored_message == "What is Character_A of Guild_A? Mail [email], key [redacted]"
+    assert answer == "Character_A of Guild_A is a Ranger."
+    assert tools == '["character_details"]'
+    assert input_tokens and error is None
+    parts = [p for m in json.loads(messages) for p in m["parts"]]
+    [tool_return] = [p for p in parts if p["part_kind"] == "tool-return"]
+    assert "Ranger" in json.dumps(tool_return["content"])
+    for name in REAL_NAMES:
+        assert name.lower() not in repr(row).lower(), name
+
+
+def test_failed_answer_is_recorded_with_error_type(client):
+    async def broken(messages, info: AgentInfo):
+        raise RuntimeError("boom")
+        yield ""
+
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    with agent_module.agent.override(model=FunctionModel(stream_function=broken)):
+        response = client.post(
+            "/api/chat", headers={"X-GW2-Key": KEY}, json={"session_id": session_id, "message": "hi", "record": True}
+        )
+    assert '"error"' in response.text
+    [row] = chat_rows(client)
+    assert row[5] == "RuntimeError" and row[6] is None
 
 
 def test_new_sessions_are_rate_limited(client):
