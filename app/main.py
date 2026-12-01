@@ -100,7 +100,7 @@ async def game_icon(request: Request, kind: str, icon_id: str):
     id_ = icons.parse_id(kind, icon_id)
     if id_ is None:
         raise HTTPException(404)
-    found = await icons.icon(request.app.state.gw2, kind, id_)
+    found = await icons.icon(request.app.state.gw2, request.app.state.wiki, kind, id_)
     if found is None:
         return Response(status_code=404, headers={"Cache-Control": "public, max-age=86400"})
     image, media_type = found

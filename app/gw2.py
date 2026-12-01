@@ -43,7 +43,7 @@ class GW2Client:
         except httpx.HTTPError as e:
             raise GW2Error(f"GW2 API request failed: {type(e).__name__}") from e
 
-    async def get_cached(self, path: str, ttl: float, params: dict | None = None):
+    async def get_cached(self, path: str, ttl: float, params: dict | None = None) -> Any:
         """GET a public endpoint through the cache."""
         cache_key = f"gw2:{path}?{sorted((params or {}).items())}"
         value = self.cache.get(cache_key)

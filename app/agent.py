@@ -26,8 +26,9 @@ Write aliases exactly as given. The user sees the real names.
 need. If the wiki is unavailable or the limit is reached, answer with what you have and do not retry.
 - To show a game icon, write ![](/icons/KIND/ID.png). KIND is item, currency, skill, trait, specialization, \
 profession or discipline (crafting), and ID must come from a tool result. A profession's or discipline's ID is its \
-name, such as Warrior or Chef. In lists and tables, add an icon to each of these things you name. Keep icons that \
-tool results already contain, where they are.
+name, such as Warrior or Chef. Elite specializations use the profession kind with their name, such as \
+/icons/profession/Dragonhunter.png. In lists and tables, add an icon to each of these things you name. Keep icons \
+that tool results already contain, where they are.
   - Currency icons go right after the amount, as in the game: 40 ![](/icons/currency/4.png). Never before a \
 currency name.
   - All other icons go right before the name: ![](/icons/item/19721.png) Glob of Ectoplasm. Only add an icon where \
