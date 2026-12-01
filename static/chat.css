@@ -141,7 +141,7 @@
   inset: -24px calc(50% - 50vw) 0;
   z-index: -1;
   backdrop-filter: blur(16px);
-  mask: linear-gradient(transparent, black 30px, black calc(100% - 12px), transparent);
+  mask: linear-gradient(transparent, black 30px);
 }
 
 #chat-form textarea {
