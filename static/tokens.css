@@ -32,6 +32,10 @@
   --link: light-dark(#8c2a20, #eb9a86);
   --on-accent: #fbf1dc;
   --error: light-dark(#a3271f, #f08a7e);
+  /* The user's messages and the message box. */
+  --user-bg:
+    radial-gradient(100% 120% at 100% 0%, color-mix(in srgb, var(--wash-2) 60%, transparent), transparent 70%),
+    var(--surface-2);
 
   /* Type */
   --display: "Cinzel", "Trajan Pro", Georgia, serif;
