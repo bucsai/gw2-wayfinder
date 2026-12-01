@@ -8,6 +8,7 @@ services:
     build: .
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      USER_ID_SECRET: ${USER_ID_SECRET}
     volumes:
       - wayfinder-data:/data
     ports:
