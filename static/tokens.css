@@ -32,6 +32,13 @@
   --link: light-dark(#8c2a20, #eb9a86);
   --on-accent: #fbf1dc;
   --error: light-dark(#a3271f, #f08a7e);
+  /* Amounts in the colors of the game's wallet. */
+  --coin-gold: light-dark(#8a6608, #f2d34b);
+  --coin-silver: light-dark(#5f646b, #f2f2f2);
+  --coin-copper: light-dark(#9a4f1c, #e8964f);
+  --gem: light-dark(#1d6c96, #7fd3f0);
+  --karma: light-dark(#9b2a8f, #e873e4);
+  --laurel: light-dark(#2f7a1e, #62d84c);
   /* The user's messages. The message box has the same tint on a field color that stays light in the light theme,
      so it does not look disabled. */
   --user-bg:
