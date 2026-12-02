@@ -2,12 +2,14 @@
 
 import hashlib
 import hmac
+import json
 import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
-from pydantic_ai.messages import TextPart, UserPromptPart
+from pydantic_ai.messages import ModelMessage, TextPart, ToolReturnPart, UserPromptPart
 
 from app import config
 from app.anonymize import Pseudonymizer
@@ -78,13 +80,37 @@ async def load_session(gw2: GW2Client, key: str, transcripts: Transcripts | None
     return Session(key_hash(key), account["name"], permissions, pseudo, guilds, uid)
 
 
+def plan_of(part) -> dict | None:
+    """The legendary plan that a plan_legendary result carries for the page, if part is one."""
+    if isinstance(part, ToolReturnPart) and isinstance(part.metadata, dict):
+        return part.metadata.get("plan")
+    return None
+
+
+def plans_in(messages: list[ModelMessage]) -> list[dict]:
+    return [plan for m in messages for p in m.parts if (plan := plan_of(p))]
+
+
+def restore_plan(session: Session, plan: dict) -> dict[str, Any]:
+    return json.loads(session.pseudo.restore(json.dumps(plan, ensure_ascii=False)))
+
+
 def transcript(session: Session, ratings: dict[int, str | None]) -> list[dict]:
-    """The chat so far as user and assistant turns, with real names restored. Tool calls are left out.
+    """The chat so far as user and assistant turns, with real names restored. Tool calls are left out, except the
+    plans of plan_legendary, which the page shows above the answer.
 
     Kept answers that still exist get their transcript id and their rating from ratings.
     """
     turns: list[dict] = []
     kept_id = None
+
+    def answer() -> dict:
+        if not turns or turns[-1]["role"] != "assistant":
+            turns.append({"role": "assistant", "text": ""})
+            if kept_id in ratings:
+                turns[-1] |= {"transcript": kept_id, "rating": ratings[kept_id]}
+        return turns[-1]
+
     for i, message in enumerate(session.history):
         for part in message.parts:
             if isinstance(part, UserPromptPart) and isinstance(part.content, str):
@@ -92,12 +118,10 @@ def transcript(session: Session, ratings: dict[int, str | None]) -> list[dict]:
                 kept_id = session.kept.get(i)
             elif isinstance(part, TextPart) and part.content:
                 # Text parts of one answer are joined the same way they are streamed.
-                if turns and turns[-1]["role"] == "assistant":
-                    turns[-1]["text"] += "\n\n" + part.content
-                else:
-                    turns.append({"role": "assistant", "text": part.content})
-                    if kept_id in ratings:
-                        turns[-1] |= {"transcript": kept_id, "rating": ratings[kept_id]}
+                turn = answer()
+                turn["text"] += ("\n\n" if turn["text"] else "") + part.content
+            elif plan := plan_of(part):
+                answer().setdefault("plans", []).append(restore_plan(session, plan))
     return [{**turn, "text": session.pseudo.restore(turn["text"])} for turn in turns]
 
 

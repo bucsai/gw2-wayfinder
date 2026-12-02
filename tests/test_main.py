@@ -3,7 +3,15 @@ import json
 import pytest
 import respx
 from fastapi.testclient import TestClient
-from pydantic_ai.messages import ToolReturnPart
+from pydantic_ai.messages import (
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from app import agent as agent_module
@@ -441,3 +449,44 @@ def test_profession_icons_retry_the_wiki_later(client, professions):
     assert client.get("/icons/profession/Warrior.png").content == b"api"
     cache = client.app.state.gw2.cache  # type: ignore[attr-defined]
     assert cache.db.execute("SELECT expires_at FROM cache WHERE key = 'icon:profession/Warrior'").fetchone()[0]
+
+
+PLAN = {"tree": {"name": "Character_A's Helm"}}
+RESTORED_PLAN = {"tree": {"name": "Zoe Lightfoot's Helm"}}
+
+
+def plan_run() -> list:
+    return [
+        ModelRequest(parts=[UserPromptPart("plan it")]),
+        ModelResponse(parts=[ToolCallPart("plan_legendary", {"item_id": 1}, tool_call_id="1")]),
+        ModelRequest(parts=[ToolReturnPart("plan_legendary", "{}", tool_call_id="1", metadata={"plan": PLAN})]),
+        ModelResponse(parts=[TextPart("Next steps")]),
+    ]
+
+
+def test_plans_are_streamed_with_real_names(client, monkeypatch):
+    async def run(deps, message):
+        yield "plan", PLAN
+        yield "text", "Next steps"
+
+    monkeypatch.setattr(agent_module, "run", run)
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    response = post(client, "/api/chat", session_id, message="plan it")
+    assert [json.loads(line) for line in response.text.splitlines()] == [
+        {"plan": RESTORED_PLAN},
+        {"text": "Next steps"},
+    ]
+
+
+def test_plans_show_again_in_history_and_kept_chats(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    session = client.app.state.sessions.sessions[session_id]
+    session.history = plan_run()
+    answer = {"role": "assistant", "text": "Next steps", "plans": [RESTORED_PLAN]}
+    assert post(client, "/api/history", session_id).json()["messages"][1] == answer
+
+    messages = ModelMessagesTypeAdapter.dump_json(plan_run()).decode()
+    record = Record("chat1", "model", "plan it", "Next steps", messages=messages, user_id=session.user_id)
+    client.app.state.transcripts.add(record)
+    [_, reopened] = post(client, "/api/chats/open", session_id, chat_id="chat1").json()["messages"]
+    assert reopened["plans"] == [RESTORED_PLAN]

@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic_ai import RunContext, Tool
+from pydantic_ai import RunContext, Tool, ToolReturn
 from pydantic_ai.capabilities import Capability
 
 from app.gw2 import GW2Client
@@ -20,16 +20,20 @@ from app.tools import (
     Deps,
     WikiLimitReached,
     account_get,
+    coins,
     find_recipes,
     item_names,
     tool,
     wiki_counter,
 )
 from app.tools.account import owned_items
+from app.tools.sources import currencies_by_id, rank_offers, unfinished_achievements, wallet, wallet_cost
 from app.wiki import WikiClient, WikiUnavailable
 
 MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
+COIN = 1  # currency id of gold, silver and copper
+HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}"}
 
 
 @dataclass
@@ -43,7 +47,8 @@ class Step:
 @dataclass
 class Plan:
     steps: dict[int, Step] = field(default_factory=dict)
-    currencies: Counter[int] = field(default_factory=Counter)  # currency id -> amount needed by recipes
+    # How much each made item uses of each ingredient: (item id, "Item" or "Currency", ingredient id) -> count
+    uses: Counter[tuple[int, str, int]] = field(default_factory=Counter)
     wiki_incomplete: bool = False
 
 
@@ -80,8 +85,9 @@ async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: l
         items = await gw2.get_many("/items", wiki_ids, STATIC_TTL)
         gifts = [i for i in wiki_ids if i not in recipes and _is_gift(items.get(i, {}))]
         offers = await wiki.vendor_offers(gifts, on_fetch)
-        currencies = await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
-        in_wallet = {c["name"] for c in currencies.values()}  # some, such as Spirit Shard, also have an item page
+        in_wallet = {
+            c["name"] for c in (await currencies_by_id(gw2)).values()
+        }  # some, such as Spirit Shard, also have an item page
         names = {c["currency"] for found in offers.values() for o in found for c in o["cost"]} - in_wallet
         item_ids = await wiki.item_ids(names, on_fetch)
     except WikiLimitReached, WikiUnavailable:
@@ -130,46 +136,61 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
             if step.recipe:
                 crafts = math.ceil(missing / step.recipe["output"])
                 for x in step.recipe["ingredients"]:
-                    counter = plan.currencies if x["type"] == "Currency" else below
-                    counter[x["id"]] += x["count"] * crafts
+                    plan.uses[id_, x["type"], x["id"]] += x["count"] * crafts
+                    if x["type"] == "Item":
+                        below[x["id"]] += x["count"] * crafts
         if not below:
             break
         level = below
     return plan
 
 
-def tree_order(plan: Plan, item_id: int) -> dict[int, int]:
-    """Step ids with their level in the recipe tree, each item before its ingredients. An ingredient used in several
-    parts is listed under the first one.
+def tree(plan: Plan, item_id: int) -> dict:
+    """The steps as a tree of {id, need, have, currencies, parts}. An item used by several parts is listed under
+    each with its share. Owned items go to the first places that need them, and each place of a made item gets its
+    share of the ingredients by how many of it are still missing there. currencies are the recipe's own.
     """
-    order: dict[int, int] = {}
-    seen: set[int] = set()
+    have_left = {i: s.have for i, s in plan.steps.items()}
+    missing_left = {i: s.need - s.have for i, s in plan.steps.items()}
+    uses_left = plan.uses.copy()
 
-    def visit(id_: int, level: int) -> None:
-        if id_ in seen or id_ not in plan.steps:
-            return
-        seen.add(id_)
-        order[id_] = level
-        recipe = plan.steps[id_].recipe
-        for x in recipe["ingredients"] if recipe else []:
-            if x["type"] == "Item":
-                visit(x["id"], level + 1)
+    def node(id_: int, need: int) -> dict:
+        s = plan.steps[id_]
+        have = min(have_left[id_], need)
+        have_left[id_] -= have
+        missing = need - have
+        parts, currencies = [], Counter[int]()
+        if missing and s.recipe:
+            for x in s.recipe["ingredients"]:
+                key = (id_, x["type"], x["id"])
+                # The last place takes what is left, so the shares add up.
+                share = (
+                    uses_left[key] if missing >= missing_left[id_] else plan.uses[key] * missing // (s.need - s.have)
+                )
+                uses_left[key] -= share
+                if not share:
+                    continue
+                if x["type"] == "Currency":
+                    currencies[x["id"]] += share
+                elif x["id"] in plan.steps:
+                    parts.append(node(x["id"], share))
+        missing_left[id_] -= missing
+        return {"id": id_, "need": need, "have": have, "currencies": currencies, "parts": parts}
 
-    visit(item_id, 0)
-    return order
+    return node(item_id, plan.steps[item_id].need)
 
 
 PLANNER_TOOLS: list[Tool[Deps]] = []
 
 
 @tool(into=PLANNER_TOOLS)
-async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
-    """Plan what the player still needs to make an item, usually a legendary, as a checklist worked out from the
-    account. Call it again to check progress.
+async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolReturn:
+    """Plan what the player still needs to make an item, usually a legendary, worked out from the account, with
+    costs. Call it again to check progress. The player sees the plan as a widget.
 
-    item_id is the item's id. Steps are a tree: the item first, then each part followed by its ingredients, done
-    steps included, each with have, need and missing. indent is the markdown list indent for the step's level.
-    to_buy and to_get map item ids to the missing counts, ready to pass as quantities to get_prices and item_sources.
+    item_id is the item's id. Steps are the recipe tree in order: the item first, then each part followed by its
+    ingredients, done steps included. An item used by several parts is listed under each with its share. cost is for
+    the missing count, for made parts the sum of their ingredients.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
@@ -180,72 +201,110 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     if {"account", "inventories"} <= permissions:
         for (id_, _), count in (await owned_items(ctx)).items():
             pool[id_] += count
-    plan = await expand(gw2, wiki, item_id, pool, wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL))
+    on_fetch = wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL)
+    plan = await expand(gw2, wiki, item_id, pool, on_fetch)
 
+    # Costs, as get_prices and item_sources work them out.
     names = await item_names(gw2, plan.steps)
-    do = {
-        "craft": "Craft ({})",
-        "forge": "Combine in the Mystic Forge",
-        "exchange": "Exchange the ingredients at a vendor ({})",
-        "buy": "Buy on the Trading Post",
-        "get": "Get, see item_sources",
-    }
-    rows, missing = [], {"buy": {}, "get": {}}
-    for id_, level in tree_order(plan, item_id).items():
-        s = plan.steps[id_]
-        row: dict[str, Any] = {"indent": "  " * level, "done": s.have >= s.need}
-        row |= {"item": names.get(id_, id_), "id": id_}
-        row |= {"have": s.have, "need": s.need, "missing": max(0, s.need - s.have)}
-        if s.action:
-            row["do"] = do[s.action].format(s.recipe["source"] if s.recipe else "")
-        if s.action in missing and row["missing"]:
-            missing[s.action][id_] = row["missing"]
+    missing = {i: max(0, s.need - s.have) for i, s in plan.steps.items()}
+    to_buy = [i for i, s in plan.steps.items() if s.action == "buy" and missing[i]]
+    to_get = [i for i, s in plan.steps.items() if s.action == "get" and missing[i]]
+    prices = await gw2.get_many("/commerce/prices", to_buy, PRICE_TTL)
+    have = await wallet(ctx)
+    currencies = await currencies_by_id(gw2)
+    currency_ids = {c["name"]: c["id"] for c in currencies.values()}
+    achievement_ids, _ = await unfinished_achievements(ctx, to_get)
+    achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
+    try:
+        offers = await wiki.vendor_offers([i for i in to_get if i not in achievement_ids], on_fetch)
+    except WikiLimitReached, WikiUnavailable:
+        offers = {}
+        plan.wiki_incomplete = True
+
+    def own_cost(n: dict, missing: int) -> tuple[Counter[int], str]:
+        """A place's own cost by currency id, without its ingredients, and how to do it."""
+        id_, s, cost = n["id"], plan.steps[n["id"]], Counter[int]()
+        if not missing:
+            return cost, ""
+        if s.action == "buy":
+            cost[COIN] = prices[id_]["sells"]["unit_price"] * missing if id_ in prices else 0
+            return cost, "Trading Post"
+        if s.recipe:
+            return n["currencies"], HOW[s.action].format(s.recipe["source"])
+        if id_ in achievement_ids:
+            return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
+        if id_ in offers:
+            offer, units = rank_offers(offers[id_], missing, have, currency_ids)[0]
+            return wallet_cost(offer, units, currency_ids), f"Vendor: {offer['vendors'][0]}"
+        return cost, "Get"
+
+    def cost_text(cost: Counter[int]) -> str:
+        return ", ".join(
+            coins(n) if c == COIN else f"{n:,} {currencies.get(c, {}).get('name', c)}"
+            for c, n in sorted(cost.items(), key=lambda cn: cn[0] != COIN)
+        )
+
+    rows: list[dict] = []  # for the model
+
+    def build(n: dict, level: int) -> tuple[dict, Counter[int]]:
+        """The widget's node for a step, with its cost including its parts."""
+        id_, need, owned = n["id"], n["need"], n["have"]
+        cost, how = own_cost(n, need - owned)
+        row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
+        row |= {"missing": need - owned, "how": how}
         rows.append(row)
+        parts = []
+        for p in n["parts"]:
+            part, part_cost = build(p, level + 1)
+            parts.append(part)
+            cost += part_cost
+        if cost:
+            row["cost"] = cost_text(cost)
+        node = {"id": id_, "name": names.get(id_, str(id_)), "have": owned, "need": need, "done": owned >= need}
+        return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
+
+    widget_tree, total = build(tree(plan, item_id), 0)
+    # Gold first, then other currencies. With the wallet, also what the player has and what is still missing.
+    totals = []
+    for c, n in sorted(total.items(), key=lambda cn: cn[0] != COIN):
+        row = {"id": c, "name": "Gold" if c == COIN else currencies.get(c, {}).get("name", str(c)), "need": n}
+        if {"account", "wallet"} <= permissions:
+            row |= {"have": have.get(c, 0), "missing": max(0, n - have.get(c, 0))}
+        totals.append(row)
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
-    result |= {"to_buy": missing["buy"], "to_get": missing["get"]}
-    if plan.currencies:
-        currencies = await gw2.get_many("/currencies", plan.currencies, STATIC_TTL)
-        result["currencies_for_recipes"] = [
-            {"currency": currencies.get(c, {}).get("name", c), "need": n} for c, n in plan.currencies.items()
-        ]
+    result["totals"] = [
+        {"currency": t["name"]}
+        | {k: coins(v) if t["id"] == COIN else v for k, v in t.items() if k not in ("id", "name")}
+        for t in totals
+    ]
     if {"account", "inventories", "unlocks"} <= permissions:
         armory = await account_get(ctx, "/account/legendaryarmory")
         result["in_legendary_armory"] = any(e["id"] == item_id for e in armory)
     notes = []
     if "inventories" not in permissions:
         notes.append("The API key lacks the inventories permission, so owned items are not counted.")
+    if "wallet" not in permissions:
+        notes.append("The API key lacks the wallet permission, so the currencies you have are not shown.")
     if plan.wiki_incomplete:
-        notes.append("Some recipes could not be read from the wiki. Asking again later fills them in.")
+        notes.append("Some recipes or vendors could not be read from the wiki. Asking again later fills them in.")
     if notes:
         result["notes"] = notes
-    return result
+    widget = {"tree": widget_tree, "totals": totals, "notes": notes}
+    widget["in_legendary_armory"] = result.get("in_legendary_armory", False)
+    return ToolReturn(result, metadata={"plan": widget})
 
 
 INSTRUCTIONS = """\
 To plan a legendary or check progress on one:
 
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
-2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
-quantities from to_get. Skip a call when its map is empty.
-3. Show the plan as one nested task list, one line per step in the given order, with nothing between the lines. \
-Each line is its indent exactly as given, then "- [x] " if done or "- [ ] " if not, then the item's icon and name, \
-have/need, and how: "Buy on the Trading Post" followed by the item's sell_total from get_prices, the first vendor or \
-source with its total_cost from item_sources, or the discipline, Mystic Forge or vendor to make it with. Every line \
-to buy or get shows its cost. For example:
-- [ ] ![](/icons/item/30689.png) Eternity · 0/1 · Mystic Forge
-  - [x] ![](/icons/item/30690.png) Twilight · 1/1 · Done
-  - [ ] ![](/icons/item/19675.png) Mystic Clover · 7/77 · Mystic Forge
-    - [ ] ![](/icons/item/19976.png) Mystic Coin · 20/77 · Buy on the Trading Post, 45g 12s
-Keep done steps in place so progress shows. Don't group, reorder or estimate lines, and don't use a table or code \
-block for the list.
-4. Then a totals table: the Trading Post cost from get_prices totals (buying instantly costs the sell total, buy \
-orders cost the buy total), then each wallet currency needed from item_sources with need and have. Vendor total_cost \
-is for the whole quantity, not each.
-5. Add nothing else after the totals, no comments on the lines. Don't refer to tool results: the player only sees \
-your answer.
+2. The player sees the plan above your answer, with every step, its cost and the totals. Don't repeat the steps, \
+costs or totals, and don't write a list or table of them.
+3. Write only a short "What to do next" section: the few steps to work on first, such as the cheapest missing parts \
+or parts that take time, like collections. Use item_sources only if a step's source is unclear.
 
-When the player comes back or asks about progress, run these steps again. If an earlier plan is in the chat, say \
+When the player comes back or asks about progress, call plan_legendary again. If an earlier plan is in the chat, say \
 what changed since then.
 """
 

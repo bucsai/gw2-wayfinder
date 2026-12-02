@@ -7,7 +7,7 @@ import logging
 import re
 from dataclasses import dataclass
 
-from pydantic_ai import RunContext, Tool
+from pydantic_ai import RunContext, Tool, ToolReturn
 
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import Session
@@ -55,7 +55,12 @@ def tool(*permissions: str, into: list[Tool[Deps]] = TOOLS):
                 # Log the type only. The data can contain player names.
                 log.error("Tool %s failed: %s", func.__name__, type(e).__name__)
                 result = {"error": "This tool failed unexpectedly."}
-            return ctx.deps.session.pseudo.scrub(json.dumps(result, ensure_ascii=False))
+            scrub = ctx.deps.session.pseudo.scrub
+            if isinstance(result, ToolReturn):
+                # metadata is for the page, not the model. It is kept in the history, so it is scrubbed too.
+                metadata = json.loads(scrub(json.dumps(result.metadata, ensure_ascii=False)))
+                return ToolReturn(scrub(json.dumps(result.return_value, ensure_ascii=False)), metadata=metadata)
+            return scrub(json.dumps(result, ensure_ascii=False))
 
         async def prepare(ctx: RunContext[Deps], tool_def):
             return tool_def if set(permissions) <= ctx.deps.session.permissions else None

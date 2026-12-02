@@ -1,6 +1,6 @@
 """Opt-in chat transcripts, for the user's chat list and for tuning.
 
-Stores only what the model saw, scrubbed, and deletes rows after 30 days.
+Stores only what the model saw and the plans shown to the user, scrubbed, and deletes rows after 30 days.
 """
 
 import json

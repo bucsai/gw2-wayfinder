@@ -55,6 +55,62 @@ def _cost(count: int, currency: str) -> str:
     return coins(count) if currency == "Coin" else f"{count:,} {currency}"
 
 
+async def currencies_by_id(gw2: GW2Client) -> dict[int, dict]:
+    return await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
+
+
+async def wallet(ctx: RunContext[Deps]) -> dict[int, int]:
+    """The player's wallet by currency id. Empty without the wallet permission."""
+    if not {"account", "wallet"} <= ctx.deps.session.permissions:
+        return {}
+    return {w["id"]: w["value"] for w in await account_get(ctx, "/account/wallet")}
+
+
+async def unfinished_achievements(ctx: RunContext[Deps], ids) -> tuple[dict[int, int], dict[int, dict]]:
+    """Per item id the first achievement that rewards it and is not finished, since a finished one won't give it
+    again. Also the player's progress on those achievements.
+    """
+    rewards = achievements_by_reward(ctx.deps.gw2)
+    candidates = {i: rewards[i] for i in ids if i in rewards}
+    progress = {}
+    if "progression" in ctx.deps.session.permissions:
+        progress = await account_achievements(ctx, [a for found in candidates.values() for a in found])
+    achievement_ids = {}
+    for i, found in candidates.items():
+        unfinished = [a for a in found if not progress.get(a, {}).get("done")]
+        if unfinished:
+            achievement_ids[i] = unfinished[0]
+    return achievement_ids, progress
+
+
+def can_pay(offer: dict, units: int, wallet: dict[int, int], currency_ids: dict[str, int]) -> bool:
+    return all(wallet.get(currency_ids.get(c["currency"], 0), 0) >= c["count"] * units for c in offer["cost"])
+
+
+def rank_offers(
+    offers: list[dict], count: int, wallet: dict[int, int], currency_ids: dict[str, int]
+) -> list[tuple[dict, int]]:
+    """Vendor offers with the units to buy for count items. Offers the wallet can pay come first, then offers in
+    wallet currencies, then offers that cost items.
+    """
+    units = [(o, math.ceil(count / o["quantity"])) for o in offers]
+
+    def key(offer_units):
+        o, n = offer_units
+        return not can_pay(o, n, wallet, currency_ids), not all(c["currency"] in currency_ids for c in o["cost"])
+
+    return sorted(units, key=key)
+
+
+def wallet_cost(offer: dict, units: int, currency_ids: dict[str, int]) -> Counter[int]:
+    """What units of the offer cost in wallet currencies, by currency id. Costs in items are left out."""
+    cost: Counter[int] = Counter()
+    for c in offer["cost"]:
+        if c["currency"] in currency_ids:
+            cost[currency_ids[c["currency"]]] += c["count"] * units
+    return cost
+
+
 @tool()
 async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[int, int] | None = None) -> dict:
     """Find where to get items that are not crafted or bought on the Trading Post: an unfinished achievement or
@@ -65,7 +121,7 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     total.
     Vendor offers the player's wallet can pay come first.
     """
-    gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
+    gw2, wiki = ctx.deps.gw2, ctx.deps.wiki
     quantities = quantities or {}
     on_fetch = wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL)
     notes = []
@@ -77,30 +133,11 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
         offers, hints = {}, {}
         notes.append("Vendors and wiki hints are missing for now. Asking again later fills them in.")
 
-    rewards = achievements_by_reward(gw2)
-    candidates = {i: rewards[i] for i in ids if i in rewards}
-    progress = {}
-    if "progression" in permissions:
-        progress = await account_achievements(ctx, [a for found in candidates.values() for a in found])
-    # A finished achievement won't give the item again.
-    achievement_ids = {}
-    for i, found in candidates.items():
-        unfinished = [a for a in found if not progress.get(a, {}).get("done")]
-        if unfinished:
-            achievement_ids[i] = unfinished[0]
+    achievement_ids, progress = await unfinished_achievements(ctx, ids)
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
-
-    wallet = {}
-    if {"account", "wallet"} <= permissions:
-        wallet = {w["id"]: w["value"] for w in await account_get(ctx, "/account/wallet")}
-    currencies = await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
-    currency_by_name = {c["name"]: c["id"] for c in currencies.values()}
-
-    def can_pay(cost: list[dict], units: int) -> bool:
-        return all(wallet.get(currency_by_name.get(c["currency"], 0), 0) >= c["count"] * units for c in cost)
-
-    def in_wallet(cost: list[dict]) -> bool:
-        return all(c["currency"] in currency_by_name for c in cost)
+    have = await wallet(ctx)
+    currencies = await currencies_by_id(gw2)
+    currency_ids = {c["name"]: c["id"] for c in currencies.values()}
 
     names = await item_names(gw2, ids)
     needed: Counter[int] = Counter()
@@ -116,22 +153,18 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
             if a_id in progress:
                 row["achievement"]["progress"] = f"{progress[a_id].get('current', 0)}/{progress[a_id].get('max', '?')}"
         if i in offers:
-            units = {id(o): math.ceil(count / o["quantity"]) for o in offers[i]}
             cost_key = "total_cost" if i in quantities else "cost"  # for the whole quantity, not each
-            # Offers the wallet can pay, then offers in wallet currencies, then offers that cost items.
-            ranked = sorted(offers[i], key=lambda o: (not can_pay(o["cost"], units[id(o)]), not in_wallet(o["cost"])))
+            ranked = rank_offers(offers[i], count, have, currency_ids)
             row["vendors"] = [
                 {
                     "vendors": o["vendors"][:3],
-                    cost_key: ", ".join(_cost(c["count"] * units[id(o)], c["currency"]) for c in o["cost"]),
-                    "wallet_can_pay": can_pay(o["cost"], units[id(o)]),
+                    cost_key: ", ".join(_cost(c["count"] * units, c["currency"]) for c in o["cost"]),
+                    "wallet_can_pay": can_pay(o, units, have, currency_ids),
                 }
-                for o in ranked[:OFFERS_SHOWN]
+                for o, units in ranked[:OFFERS_SHOWN]
             ]
             if i in quantities and i not in achievement_ids:
-                for c in ranked[0]["cost"]:
-                    if c["currency"] in currency_by_name:
-                        needed[currency_by_name[c["currency"]]] += c["count"] * units[id(ranked[0])]
+                needed += wallet_cost(*ranked[0], currency_ids)
         if i in hints:
             h = hints[i]
             row |= {"how": h["hint"]} if h["hint"] else {}
@@ -147,7 +180,7 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
             {
                 "currency": currencies[c]["name"],
                 "need": coins(n) if c == 1 else n,
-                **({"have": coins(wallet.get(c, 0)) if c == 1 else wallet.get(c, 0)} if wallet else {}),
+                **({"have": coins(have.get(c, 0)) if c == 1 else have.get(c, 0)} if have else {}),
             }
             for c, n in needed.items()
         ]
