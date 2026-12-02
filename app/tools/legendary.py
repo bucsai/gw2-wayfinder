@@ -199,7 +199,6 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     except WikiLimitReached, WikiUnavailable:
         offers = {}
         plan.wiki_incomplete = True
-    trading_post = sum(prices[i]["sells"]["unit_price"] * missing[i] for i in to_buy if i in prices)
 
     def own_cost(id_: int) -> tuple[Counter[int], str]:
         """The step's own cost by currency id, without its ingredients, and how to do it."""
@@ -247,7 +246,6 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
     widget_tree, total = build(tree(plan, item_id), 0)
-    gold = {"trading_post": trading_post, "vendor": total[COIN] - trading_post, "total": total[COIN]}
     other = [
         {
             "id": c,
@@ -260,8 +258,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     ]
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
-    result["summary"] = {k: coins(v) for k, v in gold.items()} | {
-        "currencies": [{k: v for k, v in c.items() if k != "id"} for c in other]
+    result["summary"] = {
+        "gold": coins(total[COIN]),
+        "currencies": [{k: v for k, v in c.items() if k != "id"} for c in other],
     }
     if {"account", "inventories", "unlocks"} <= permissions:
         armory = await account_get(ctx, "/account/legendaryarmory")
@@ -275,7 +274,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         notes.append("Some recipes or vendors could not be read from the wiki. Asking again later fills them in.")
     if notes:
         result["notes"] = notes
-    widget = {"tree": widget_tree, "summary": gold | {"currencies": other}, "notes": notes}
+    widget = {"tree": widget_tree, "summary": {"gold": total[COIN], "currencies": other}, "notes": notes}
     widget["in_legendary_armory"] = result.get("in_legendary_armory", False)
     return ToolReturn(result, metadata={"plan": widget})
 

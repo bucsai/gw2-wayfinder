@@ -170,7 +170,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert result["steps"][1]["cost"] == "7s 50c, 100 Karma"  # 6 Ingots, 3 Shards from the vendor and the Karma
     assert result["steps"][3]["how"] == "Vendor: Trader"
     assert result["summary"] == {
-        "trading_post": "8s", "vendor": "1s 50c", "total": "9s 50c",
+        "gold": "9s 50c",
         "currencies": [{"name": "Karma", "need": 100, "have": 40}],
     }  # fmt: skip
     assert result["in_legendary_armory"] is False
@@ -181,7 +181,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
     assert plan["summary"] == {
-        "trading_post": 800, "vendor": 150, "total": 950,
+        "gold": 950,
         "currencies": [{"id": 2, "name": "Karma", "need": 100, "have": 40}],
     }  # fmt: skip
 

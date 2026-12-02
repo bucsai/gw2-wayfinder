@@ -14,9 +14,7 @@ function planWidget(plan) {
 
   const totals = element("dl", "plan-totals");
   const total = (name, ...value) => totals.append(element("dt", "", name), withContent(element("dd"), ...value));
-  total("Trading Post", gold(summary.trading_post));
-  total("Vendors", gold(summary.vendor));
-  total("Total gold", gold(summary.total));
+  total("Gold", gold(summary.gold));
   for (const c of summary.currencies) {
     const need = amount(c.need, c.id, c.name);
     total(c.name, ...(c.have === undefined ? [need] : [`${c.have.toLocaleString()} / `, need]));
@@ -65,12 +63,16 @@ function planWidget(plan) {
     }
     const mark = element("span", "mark", node.done ? "✓" : "");
     mark.title = node.done ? "Done" : "To do";
+    // The icon and name on the first line, have/need, how and cost as tags below them.
     const name = element("span", "name");
     const label = element("span", "with-icon");
     label.append(icon("item", node.id, ""), " ", node.name);
-    name.append(label);
-    if (node.how && !node.done) name.append(element("span", "how", node.how));
-    line.append(mark, element("span", "count", `${node.have}/${node.need}`), name, cost(node.cost, currencyNames));
+    const details = element("span", "details");
+    details.append(element("span", "count", `${node.have}/${node.need}`));
+    if (node.how && !node.done) details.append(element("span", "how", node.how));
+    if (Object.keys(node.cost).length) details.append(cost(node.cost, currencyNames));
+    name.append(label, details);
+    line.append(mark, name);
     if (!node.done) {
       const ask = element("button", "ask", "Ask");
       ask.type = "button";

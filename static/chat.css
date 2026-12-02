@@ -101,25 +101,24 @@
 .plan-controls { display: flex; gap: var(--space-4); margin: var(--space-2) 0; }
 .plan ul { margin: 0; padding: 0; list-style: none; }
 .plan ul ul { margin-left: 0.6em; padding-left: 0.6em; border-left: 1px solid var(--line); }
-/* When the row is narrow, the cost and the Ask button wrap to a second line. */
-.plan .step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 3px 0; }
-.plan .toggle { position: static; flex: none; }
+.plan .step { display: flex; align-items: start; gap: var(--space-2); padding: 3px 0; }
+.plan .toggle { position: static; flex: none; margin-top: 0.15em; }
 .plan .mark {
-  display: inline-grid; place-content: center; flex: none; width: 1em; height: 1em;
+  display: inline-grid; place-content: center; flex: none; width: 1em; height: 1em; margin-top: 0.45em;
   border: 1px solid var(--gold); border-radius: 3px; font-size: 0.8em; line-height: 1; color: var(--surface);
 }
 .plan .done .mark { background: var(--gold); }
-.plan .count { flex: none; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.plan .name { flex: 1 1 7em; min-width: 0; }
+.plan .name { flex: 1; min-width: 0; }
 .plan .done .name { color: var(--muted); }
-/* How and cost as small tags on a tinted background, so they stand apart from the names. */
-.plan :is(.how, .cost:not(:empty)) {
+/* Have/need, how and cost as small tags on a tinted background under the name. */
+.plan .details { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 2px 0 var(--space-1); }
+.plan .details > * {
   padding: 1px 6px; font-size: 0.8rem; background: var(--surface-2); border-radius: var(--radius-sm);
 }
-.plan .how { display: table; margin-top: 2px; color: var(--muted); }
-.plan .cost { flex: none; margin-left: auto; text-align: right; }
+.plan .count { font-variant-numeric: tabular-nums; }
+.plan .how { color: var(--muted); }
 .plan .ask {
-  flex: none; padding: 1px var(--space-2); font-size: var(--text-xs); color: var(--gold);
+  flex: none; margin-top: 0.15em; padding: 1px var(--space-2); font-size: var(--text-xs); color: var(--gold);
   border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
 .plan .ask:hover { border-color: var(--gold); }
