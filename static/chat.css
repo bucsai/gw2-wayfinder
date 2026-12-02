@@ -112,7 +112,11 @@
 .plan .count { flex: none; min-width: 4.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .plan .name { flex: 1 1 7em; min-width: 0; }
 .plan .done .name { color: var(--muted); }
-.plan .how { display: block; font-size: var(--text-sm); color: var(--muted); }
+/* How and cost as small tags on a tinted background, so they stand apart from the names. */
+.plan :is(.how, .cost:not(:empty)) {
+  padding: 1px 6px; font-size: 0.8rem; background: var(--surface-2); border-radius: var(--radius-sm);
+}
+.plan .how { display: table; margin-top: 2px; color: var(--muted); }
 .plan .cost { flex: none; margin-left: auto; text-align: right; }
 .plan .ask {
   flex: none; padding: 1px var(--space-2); font-size: var(--text-xs); color: var(--gold);
