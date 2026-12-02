@@ -60,7 +60,8 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     """Find where to get items that are not crafted or bought on the Trading Post: an unfinished achievement or
     collection that rewards them, vendor offers, and how the wiki says to get them.
 
-    Pass quantities (item id to count) to get vendor costs for that many and the wallet currencies needed in total.
+    Pass quantities (item id to count) to get vendor total_cost for that many and the wallet currencies needed in
+    total.
     Vendor offers the player's wallet can pay come first.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -115,12 +116,13 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
                 row["achievement"]["progress"] = f"{progress[a_id].get('current', 0)}/{progress[a_id].get('max', '?')}"
         if i in offers:
             units = {id(o): math.ceil(count / o["quantity"]) for o in offers[i]}
+            cost_key = "total_cost" if i in quantities else "cost"  # for the whole quantity, not each
             # Offers the wallet can pay, then offers in wallet currencies, then offers that cost items.
             ranked = sorted(offers[i], key=lambda o: (not can_pay(o["cost"], units[id(o)]), not in_wallet(o["cost"])))
             row["vendors"] = [
                 {
                     "vendors": o["vendors"][:3],
-                    "cost": ", ".join(_cost(c["count"] * units[id(o)], c["currency"]) for c in o["cost"]),
+                    cost_key: ", ".join(_cost(c["count"] * units[id(o)], c["currency"]) for c in o["cost"]),
                     "wallet_can_pay": can_pay(o["cost"], units[id(o)]),
                 }
                 for o in ranked[:OFFERS_SHOWN]

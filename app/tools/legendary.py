@@ -180,7 +180,9 @@ quantities from to_get. Skip a call when its map is empty.
 3. Show the plan as a markdown task list in the order of the steps: - [x] for done, - [ ] for open. Write have/need \
 on each line, with the price or where to get it. Collapse many done steps into one line, such as "- [x] 12 \
 materials done".
-4. Then give the Trading Post total, from get_prices totals, and the wallet currencies needed, from item_sources.
+4. Then give the Trading Post total from get_prices totals: buying instantly costs the sell total, buy orders \
+cost the buy total. Then the wallet currencies needed, from item_sources. Vendor total_cost is for the whole \
+quantity, not each.
 
 When the player comes back or asks about progress, run these steps again. If an earlier plan is in the chat, say \
 what changed since then.

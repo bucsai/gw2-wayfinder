@@ -165,7 +165,7 @@ async def test_item_sources_ranks_offers_and_skips_finished_achievements(gw2):
 
     ore, shard = result["items"]
     assert [o["vendors"] for o in ore["vendors"]] == [["C"], ["B"], ["A"]]  # the wallet can pay C, but not B
-    assert ore["vendors"][0] == {"vendors": ["C"], "cost": "100 Spirit Shard", "wallet_can_pay": True}
+    assert ore["vendors"][0] == {"vendors": ["C"], "total_cost": "100 Spirit Shard", "wallet_can_pay": True}
     assert ore["how"] == "Mined."
     assert shard["achievement"] == {"name": "Collection 101", "id": 101, "progress": "2/5"}
     assert result["wallet_needed_for_first_offers"] == [{"currency": "Spirit Shard", "need": 100, "have": 150}]
