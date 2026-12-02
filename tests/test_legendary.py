@@ -194,7 +194,7 @@ async def test_item_sources_ranks_offers_and_skips_finished_achievements(gw2):
             {"vendors": ["C"], "quantity": 2, "cost": [{"count": 50, "currency": "Spirit Shard"}]},
         ]
     }
-    wiki = FakeWiki(offers=offers, items={4: {"title": "Ore", "hint": "Mined."}})
+    wiki = FakeWiki(offers=offers, items={4: {"title": "Ore", "hint": "Mined.", "description": ""}})
     result = await item_sources(ctx_for(gw2, wiki, {"wallet", "progression"}), [4, 6], {4: 3, 6: 1})
 
     ore, shard = result["items"]

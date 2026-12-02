@@ -58,7 +58,8 @@ def _cost(count: int, currency: str) -> str:
 @tool()
 async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[int, int] | None = None) -> dict:
     """Find where to get items that are not crafted or bought on the Trading Post: an unfinished achievement or
-    collection that rewards them, vendor offers, and how the wiki says to get them.
+    collection that rewards them, vendor offers, and how the wiki says to get them. description is the in-game text,
+    not a source, though it sometimes names one.
 
     Pass quantities (item id to count) to get vendor total_cost for that many and the wallet currencies needed in
     total.
@@ -132,7 +133,10 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
                     if c["currency"] in currency_by_name:
                         needed[currency_by_name[c["currency"]]] += c["count"] * units[id(ranked[0])]
         if i in hints:
-            row |= {"how": hints[i]["hint"], "wiki_page": hints[i]["title"]}
+            h = hints[i]
+            row |= {"how": h["hint"]} if h["hint"] else {}
+            row |= {"description": h["description"]} if h["description"] else {}
+            row["wiki_page"] = h["title"]
         rows.append(row)
 
     result: dict[str, Any] = {"items": rows}

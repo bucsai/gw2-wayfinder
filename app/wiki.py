@@ -27,6 +27,7 @@ MAX_PAGE_CHARS = 8000
 ASK_BATCH = 10  # ids per semantic query; the wiki refuses about 20 or more as too large
 ASK_LIMIT = 500  # results per request
 MAX_HINT_CHARS = 300
+HINT_PROPERTIES = ("Has collection hint", "Has game description")
 DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
 
 
@@ -71,7 +72,8 @@ class WikiClient:
         return await self._cached(f"wiki:page:{title}", lambda: self._parsed(params, _parse_page), on_fetch)
 
     async def items(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, dict]:
-        """Return {id: {title, hint}} for items with a wiki page. hint says how to get the item, if the wiki has one."""
+        """Return {id: {title, hint, description}} for items with a wiki page. hint says how to get the item, if the
+        wiki has one. description is the in-game text, which sometimes says where the item comes from."""
 
         async def load(batch):
             results = await self._ask(
@@ -82,12 +84,13 @@ class WikiClient:
             found = {}
             for r in results:
                 p = r["printouts"]
-                hint = (p["Has collection hint"] or p["Has game description"] or [""])[0]
+                hint, description = (_plain((p[k] or [""])[0])[:MAX_HINT_CHARS] for k in HINT_PROPERTIES)
                 for id_ in p["Has game id"]:
-                    found[id_] = {"title": r["fulltext"], "hint": _plain(hint)[:MAX_HINT_CHARS]}
+                    found[id_] = {"title": r["fulltext"], "hint": hint, "description": description}
             return found
 
-        return await self._per_id("item", ids, load)
+        # item2: entries from before the description was kept apart are not reused.
+        return await self._per_id("item2", ids, load)
 
     async def item_ids(self, titles, on_fetch: Callable[[], None] | None = None) -> dict[str, int]:
         """Return {title: id} for item pages by title, such as the item names in vendor costs."""

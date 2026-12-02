@@ -188,8 +188,16 @@ async def test_items_are_cached_per_id_with_misses(wiki):
     route = respx.get(API_URL).respond(200, json=ITEMS)
     items = await wiki.items([20797, 19677, 1])
     assert items == {
-        20797: {"title": "Bloodstone Shard", "hint": "Purchased from a Mystic Forge vendor for shards."},
-        19677: {"title": "Gift of Exploration", "hint": "A gift. Acquired from exploring all Central Tyrian maps."},
+        20797: {
+            "title": "Bloodstone Shard",
+            "hint": "Purchased from a Mystic Forge vendor for shards.",
+            "description": "A shard.",
+        },
+        19677: {
+            "title": "Gift of Exploration",
+            "hint": "",
+            "description": "A gift. Acquired from exploring all Central Tyrian maps.",
+        },
     }
     assert "[[Has game id::20797||19677||1]]" in route.calls.last.request.url.params["query"]
     assert await wiki.items([1, 20797]) == {20797: items[20797]}
