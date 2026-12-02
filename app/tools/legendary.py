@@ -16,6 +16,7 @@ from app.gw2 import GW2Client
 from app.tools import (
     PRICE_TTL,
     STATIC_TTL,
+    WIKI_FETCHES_PER_BATCH_CALL,
     Deps,
     WikiLimitReached,
     account_get,
@@ -27,7 +28,6 @@ from app.tools import (
 from app.tools.account import owned_items
 from app.wiki import WikiClient, WikiUnavailable
 
-WIKI_FETCHES_PER_PLAN = 10
 MAX_DEPTH = 10
 
 
@@ -135,7 +135,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     if {"account", "inventories"} <= permissions:
         for (id_, _), count in (await owned_items(ctx)).items():
             pool[id_] += count
-    plan = await expand(gw2, wiki, item_id, pool, wiki_counter(ctx.deps, WIKI_FETCHES_PER_PLAN))
+    plan = await expand(gw2, wiki, item_id, pool, wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL))
 
     names = await item_names(gw2, plan.steps)
     do = {"forge": "Combine in the Mystic Forge", "buy": "Buy on the Trading Post", "get": "Get, see item_sources"}

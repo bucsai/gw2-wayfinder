@@ -8,8 +8,19 @@ from pydantic_ai import RunContext
 
 from app.cache import MISS
 from app.gw2 import GW2Client
-from app.tools import STATIC_TTL, Deps, account_get, coins, item_names, tool, wiki_counter
+from app.tools import (
+    STATIC_TTL,
+    WIKI_FETCHES_PER_BATCH_CALL,
+    Deps,
+    WikiLimitReached,
+    account_get,
+    coins,
+    item_names,
+    tool,
+    wiki_counter,
+)
 from app.tools.account import account_achievements
+from app.wiki import WikiUnavailable
 
 REWARDS_KEY = "gw2:achievements:by_reward"
 REWARDS_TTL = 2 * 24 * 3600  # rebuilt daily, see app/main.py
@@ -54,9 +65,15 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     quantities = quantities or {}
-    on_fetch = wiki_counter(ctx.deps)
-    offers = await wiki.vendor_offers(ids, on_fetch)
-    hints = await wiki.items(ids, on_fetch)  # cached by vendor_offers
+    on_fetch = wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL)
+    notes = []
+    try:
+        offers = await wiki.vendor_offers(ids, on_fetch)
+        hints = await wiki.items(ids, on_fetch)  # cached by vendor_offers
+    except WikiLimitReached, WikiUnavailable:
+        # Finished batches are cached, so the next call continues from here.
+        offers, hints = {}, {}
+        notes.append("Vendors and wiki hints are missing for now. Asking again later fills them in.")
 
     rewards = achievements_by_reward(gw2)
     candidates = {i: rewards[i] for i in ids if i in rewards}
@@ -117,6 +134,8 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
         rows.append(row)
 
     result: dict[str, Any] = {"items": rows}
+    if notes:
+        result["notes"] = notes
     if needed:
         result["wallet_needed_for_first_offers"] = [
             {
