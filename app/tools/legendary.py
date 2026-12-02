@@ -208,11 +208,12 @@ To plan a legendary or check progress on one:
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
-3. Show the plan as a markdown task list, not a table, in the order of the steps: - [x] for done, - [ ] for open. \
-The player ticks it off over time. Give every open \
-step its own line with have/need, the missing count as given, and the price or where to get it. Don't group or \
-estimate open steps, and don't refer to tool results: the player only sees your answer. Collapse done steps into one \
-line, such as "- [x] 12 materials done".
+3. Show the plan in three sections, each a table, in this order: "Buy on the Trading Post", "Get from vendors and \
+other sources" and "Craft and combine". Columns: ✅ for done or ⬜ for open, the item with its icon, have/need, \
+missing as given, and the cost or source: sell_total from get_prices for Trading Post rows, the first vendor or \
+source from item_sources for the others, and the discipline, Mystic Forge or vendor for crafting. Keep the order of \
+the steps within a section, and keep done steps in place so progress shows. Every step gets its own row. Don't group \
+or estimate rows, and don't refer to tool results: the player only sees your answer.
 4. Then give the Trading Post total from get_prices totals: buying instantly costs the sell total, buy orders \
 cost the buy total. Then the wallet currencies needed, from item_sources. Vendor total_cost is for the whole \
 quantity, not each.
