@@ -89,10 +89,10 @@
 .plan-totals :is(th, td) {
   padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line);
 }
-.plan-totals tr:last-child :is(th, td) { border-bottom: 0; }
+.plan-totals tbody tr:last-child :is(th, td) { border-bottom: 0; }
+.plan-totals thead :is(th, td) { border-bottom-color: var(--gold); }
 .plan-totals thead th {
   font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
-  border-bottom-color: var(--gold);
 }
 .plan-totals tbody th { font-weight: normal; text-align: left; color: var(--muted); }
 /* The whole shortfall in the error color, not in the coin and currency colors. */
