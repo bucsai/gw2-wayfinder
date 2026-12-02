@@ -26,7 +26,29 @@ function renderAnswer(div, markdown) {
     table.replaceWith(wrapper);
     wrapper.append(table);
   }
+  for (const item of div.querySelectorAll("li")) makeTask(item);
   formatCoins(div);
+}
+
+// Shows checklist items, such as the steps of a legendary plan, as a tree. Items with sub-items get a toggle to hide
+// them; done items start hidden.
+function makeTask(item) {
+  const box = item.querySelector(":scope > input[type=checkbox], :scope > p > input[type=checkbox]");
+  if (!box) return;
+  item.classList.add("task");
+  const list = item.querySelector(":scope > ul");
+  if (!list) return;
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "toggle";
+  toggle.setAttribute("aria-label", "Show or hide the parts");
+  const set = (open) => {
+    list.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  set(!box.checked);
+  toggle.addEventListener("click", () => set(list.hidden));
+  item.prepend(toggle);
 }
 
 // Puts an icon on the side of its name where the game shows it, and keeps them on one line. Currency icons follow

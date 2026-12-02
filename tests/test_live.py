@@ -34,7 +34,7 @@ ARGS = {
     "get_specializations": {"ids": [75]},
     "get_skills": {"ids": [5503]},
 }
-SKIP = {"wiki_search", "wiki_page"}  # keep wiki traffic out of tests
+SKIP = {"wiki_search", "wiki_page", "item_sources"}  # keep wiki traffic out of tests
 
 
 async def test_all_tools_with_real_key():

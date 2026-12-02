@@ -24,6 +24,11 @@ IMAGES_URL = "https://wiki.guildwars2.com/images/"
 IMAGE_TYPES = {"image/png", "image/jpeg"}
 MIN_INTERVAL = 1.0
 MAX_PAGE_CHARS = 8000
+ASK_BATCH = 10  # ids per semantic query; the wiki refuses about 20 or more as too large
+ASK_LIMIT = 500  # results per request
+MAX_HINT_CHARS = 300
+HINT_PROPERTIES = ("Has collection hint", "Has game description")
+DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
 
 
 class WikiUnavailable(Exception):
@@ -40,10 +45,24 @@ class WikiClient:
         self._in_flight: dict[str, asyncio.Future] = {}
 
     async def search(self, query: str, on_fetch: Callable[[], None] | None = None) -> list[dict]:
-        params = {"action": "query", "list": "search", "srsearch": query, "srlimit": "5", "srprop": "snippet"}
-        return await self._cached(
-            f"wiki:search:{query.strip().lower()}", lambda: self._parsed(params, _parse_search), on_fetch
-        )
+        """Return the top 5 pages as {title, snippet}.
+
+        A misspelled name, such as Wage of Stars, finds no page of that title. Then the wiki's suggested spelling is
+        searched instead, if it has one.
+        """
+
+        async def load():
+            data = await self._request(_search_params(query))
+            results = _parse_search(data)
+            suggestion = data.get("query", {}).get("searchinfo", {}).get("suggestion")
+            if not suggestion or any(r["title"].lower() == query.strip().lower() for r in results):
+                return results
+            if on_fetch:
+                on_fetch()
+            return _parse_search(await self._request(_search_params(suggestion))) or results
+
+        # search2: results from before suggestions were followed are not reused.
+        return await self._cached(f"wiki:search2:{query.strip().lower()}", load, on_fetch)
 
     async def page(self, title: str, on_fetch: Callable[[], None] | None = None) -> dict | None:
         """Return {title, ids, text} for a page, or None if it does not exist."""
@@ -51,6 +70,142 @@ class WikiClient:
         title = title[:1].upper() + title[1:]
         params = {"action": "parse", "page": title, "prop": "text|wikitext", "redirects": "1"}
         return await self._cached(f"wiki:page:{title}", lambda: self._parsed(params, _parse_page), on_fetch)
+
+    async def items(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, dict]:
+        """Return {id: {title, hint, description}} for items with a wiki page. hint says how to get the item, if the
+        wiki has one. description is the in-game text, which sometimes says where the item comes from."""
+
+        async def load(batch):
+            results = await self._ask(
+                f"[[Has game id::{_any(batch)}]][[Has context::Item]]|?Has game id|?Has collection hint"
+                "|?Has game description",
+                on_fetch,
+            )
+            found = {}
+            for r in results:
+                p = r["printouts"]
+                hint, description = (_plain((p[k] or [""])[0])[:MAX_HINT_CHARS] for k in HINT_PROPERTIES)
+                for id_ in p["Has game id"]:
+                    found[id_] = {"title": r["fulltext"], "hint": hint, "description": description}
+            return found
+
+        # item2: entries from before the description was kept apart are not reused.
+        return await self._per_id("item2", ids, load)
+
+    async def item_ids(self, titles, on_fetch: Callable[[], None] | None = None) -> dict[str, int]:
+        """Return {title: id} for item pages by title, such as the item names in vendor costs."""
+
+        async def load(batch):
+            results = await self._ask(f"[[{_any(batch)}]][[Has context::Item]]|?Has game id", on_fetch)
+            return {r["fulltext"]: r["printouts"]["Has game id"][0] for r in results if r["printouts"]["Has game id"]}
+
+        return await self._per_id("item_id", titles, load)
+
+    async def forge_recipes(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, list[dict]]:
+        """Return {id: [{output, ingredients: [{id, count}]}]} for items made in the Mystic Forge.
+
+        Chance-based recipes (fractional output) and recipes with an ingredient of unknown id are left out.
+        """
+
+        async def load(batch):
+            results = await self._ask(
+                f"[[Has output game id::{_any(batch)}]][[Has recipe source::Mystic forge]]"
+                "|?Has output game id|?Has output quantity|?Has ingredient with id",
+                on_fetch,
+            )
+            found: dict[int, list] = {}
+            for r in sorted(results, key=lambda r: r["fulltext"]):
+                p = r["printouts"]
+                output = (p["Has output quantity"] or [1])[0]
+                ingredients = [
+                    {
+                        "id": (i["Has ingredient id"]["item"] or [None])[0],
+                        "count": i["Has ingredient quantity"]["item"][0],
+                    }
+                    for i in p["Has ingredient with id"]
+                ]
+                if output < 1 or output != int(output) or not ingredients or any(i["id"] is None for i in ingredients):
+                    continue
+                for id_ in p["Has output game id"]:
+                    found.setdefault(id_, []).append({"output": int(output), "ingredients": ingredients})
+            return found
+
+        return await self._per_id("forge", ids, load)
+
+    async def vendor_offers(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, list[dict]]:
+        """Return {id: [{vendors, quantity, cost: [{count, currency}]}]} for items sold by current vendors.
+
+        Offers with the same price are merged. currency is a name, either a wallet currency or an item.
+        """
+        items = await self.items(ids, on_fetch)
+
+        async def load(batch):
+            titles = {items[i]["title"]: i for i in batch if i in items}
+            if not titles:
+                return {}
+            results = await self._ask(
+                f"[[Sells item::{_any(titles)}]][[Is historical::f]]|?Sells item|?Has vendor|?Has item quantity"
+                "|?Has item cost",
+                on_fetch,
+            )
+            found: dict[int, dict] = {}
+            for r in sorted(results, key=lambda r: r["fulltext"]):
+                p = r["printouts"]
+                id_ = next((titles[s["fulltext"]] for s in p["Sells item"] if s["fulltext"] in titles), None)
+                cost = sorted(
+                    (
+                        {"count": int(value[0].replace(",", "")), "currency": currency[0]}
+                        for c in p["Has item cost"]
+                        if (value := c["Has item value"]["item"]) and (currency := c["Has item currency"]["item"])
+                    ),
+                    key=lambda c: c["currency"],
+                )
+                if id_ is None or not cost:
+                    continue
+                quantity = (p["Has item quantity"] or [1])[0]
+                offer = found.setdefault(id_, {}).setdefault(
+                    repr((quantity, cost)), {"vendors": [], "quantity": quantity, "cost": cost}
+                )
+                vendor = (p["Has vendor"] or [{"fulltext": r["fulltext"].split("#")[0]}])[0]["fulltext"]
+                if vendor not in offer["vendors"]:
+                    offer["vendors"].append(vendor)
+            return {id_: list(offers.values()) for id_, offers in found.items()}
+
+        return await self._per_id("vendor", ids, load)
+
+    async def _per_id(self, kind: str, ids, load: Callable[[list], Awaitable[dict]]) -> dict:
+        """Cache semantic query results per id, forever and including misses. Returns found ids only."""
+        result, missing = {}, []
+        for id_ in dict.fromkeys(ids):
+            value = self.cache.get(f"wiki:{kind}:{id_}")
+            if value is MISS:
+                missing.append(id_)
+            elif value is not None:
+                result[id_] = value
+        for i in range(0, len(missing), ASK_BATCH):
+            batch = missing[i : i + ASK_BATCH]
+            found = await load(batch)
+            for id_ in batch:
+                self.cache.set(f"wiki:{kind}:{id_}", found.get(id_))
+            result.update(found)
+        return result
+
+    async def _ask(self, query: str, on_fetch: Callable[[], None] | None) -> list[dict]:
+        """Run a Semantic MediaWiki query and return all result pages."""
+        results, offset = [], 0
+        while True:
+            if on_fetch:
+                on_fetch()
+            data = await self._request({"action": "ask", "query": f"{query}|limit={ASK_LIMIT}|offset={offset}"})
+            # A failed query can come back as a normal response with warnings and no results. Don't cache it.
+            if "query" not in data or "warnings" in data or data["query"].get("errors"):
+                self._paused_until = time.monotonic() + DEFAULT_PAUSE
+                raise WikiUnavailable()
+            page = data["query"].get("results") or {}
+            results += page.values() if isinstance(page, dict) else page
+            offset = data.get("query-continue-offset")
+            if not offset:
+                return results
 
     async def image(self, file: str) -> dict | None:
         """Return {type, data} with base64 data for a wiki file, or None if it does not exist."""
@@ -126,9 +281,26 @@ class WikiClient:
 
 def _retry_after(response: httpx.Response) -> float:
     try:
-        return min(max(float(response.headers.get("Retry-After", 60)), 5), 600)
+        return min(max(float(response.headers.get("Retry-After", DEFAULT_PAUSE)), 5), 600)
     except ValueError:
-        return 60
+        return DEFAULT_PAUSE
+
+
+def _any(values) -> str:
+    """Semantic query value matching any of values."""
+    return "||".join(map(str, values))
+
+
+def _plain(wikitext: str) -> str:
+    """Wikitext of a short property value as plain text."""
+    text = re.sub(r"<br\s*/?>", " ", wikitext)
+    text = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", text)
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", text)).strip()
+
+
+def _search_params(query: str) -> dict:
+    return {"action": "query", "list": "search", "srsearch": query, "srlimit": "5", "srprop": "snippet",
+            "srinfo": "suggestion"}  # fmt: skip
 
 
 def _parse_search(data: dict) -> list[dict]:

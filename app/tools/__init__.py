@@ -1,5 +1,6 @@
 """Agent tools. Every tool result is returned as JSON text that has passed through the pseudonymizer."""
 
+import asyncio
 import functools
 import json
 import logging
@@ -15,6 +16,13 @@ from app.wiki import WikiClient, WikiUnavailable
 log = logging.getLogger("wayfinder")
 STATIC_TTL = 7 * 24 * 3600
 PRICE_TTL = 300
+WIKI_FETCHES_PER_RUN = 3
+WIKI_FETCHES_PER_SESSION = 50
+WIKI_FETCHES_PER_BATCH_CALL = 20  # for tools that look up many items with batched wiki queries
+
+
+class WikiLimitReached(Exception):
+    pass
 
 
 @dataclass
@@ -29,8 +37,8 @@ class Deps:
 TOOLS: list[Tool[Deps]] = []
 
 
-def tool(*permissions: str):
-    """Register a tool. It is hidden when the key lacks any of the given permissions."""
+def tool(*permissions: str, into: list[Tool[Deps]] = TOOLS):
+    """Register a tool in into, the agent's tools by default. It is hidden when the key lacks any of the permissions."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -41,6 +49,8 @@ def tool(*permissions: str):
                 result = {"error": str(e)}
             except WikiUnavailable:
                 result = {"error": "The wiki is unavailable right now. Do not retry."}
+            except WikiLimitReached:
+                result = {"error": "Wiki request limit reached. Answer with what you have."}
             except Exception as e:
                 # Log the type only. The data can contain player names.
                 log.error("Tool %s failed: %s", func.__name__, type(e).__name__)
@@ -50,7 +60,7 @@ def tool(*permissions: str):
         async def prepare(ctx: RunContext[Deps], tool_def):
             return tool_def if set(permissions) <= ctx.deps.session.permissions else None
 
-        TOOLS.append(Tool(wrapper, takes_ctx=True, prepare=prepare))
+        into.append(Tool(wrapper, takes_ctx=True, prepare=prepare))
         return func
 
     return decorator
@@ -83,5 +93,39 @@ async def item_names(gw2: GW2Client, ids) -> dict[int, str]:
     return {id_: item["name"] for id_, item in items.items()}
 
 
+async def account_get(ctx: RunContext[Deps], path: str, params: dict | None = None):
+    """GET an endpoint with the player's key. Never cached."""
+    return await ctx.deps.gw2.get(path, key=ctx.deps.key, params=params)
+
+
+async def find_recipes(gw2: GW2Client, ids) -> dict[int, list[dict]]:
+    """Crafting recipes from the API by output item id. Mystic Forge recipes are not in the API."""
+    ids = list(dict.fromkeys(ids))
+    searches = await asyncio.gather(*(gw2.get_cached("/recipes/search", STATIC_TTL, {"output": i}) for i in ids))
+    recipes = await gw2.get_many("/recipes", [r for found in searches for r in found], STATIC_TTL)
+    return {i: [recipes[r] for r in found if r in recipes] for i, found in zip(ids, searches, strict=True) if found}
+
+
+def wiki_counter(deps: Deps, per_call: int | None = None):
+    """on_fetch callback for the wiki client that enforces the wiki request limits.
+
+    Fetches count against the run's limit, or against per_call for a tool with its own allowance.
+    The session limit always applies.
+    """
+    calls = 0
+
+    def on_fetch():
+        nonlocal calls
+        used, limit = (calls, per_call) if per_call else (deps.wiki_fetches, WIKI_FETCHES_PER_RUN)
+        if used >= limit or deps.session.wiki_fetches >= WIKI_FETCHES_PER_SESSION:
+            raise WikiLimitReached()
+        calls += 1
+        deps.session.wiki_fetches += 1
+        if not per_call:
+            deps.wiki_fetches += 1
+
+    return on_fetch
+
+
 # Register tools by importing their modules.
-from app.tools import account, public  # noqa: E402, F401
+from app.tools import account, public, sources  # noqa: E402, F401

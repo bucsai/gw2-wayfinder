@@ -9,7 +9,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 from app import agent as agent_module
 from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
-from app.sessions import load_session
+from app.sessions import load_session, transcript
 from app.tools import Deps
 from app.wiki import WikiClient
 
@@ -107,3 +107,24 @@ async def test_tools_follow_key_permissions(deps):
     assert "wallet" not in tools
     assert "wizards_vault" not in tools
     assert "wiki_search" in tools
+
+
+async def test_legendary_planner_loads_on_demand(deps):
+    steps = []
+
+    async def model(messages, info: AgentInfo):
+        steps.append(({t.name for t in info.function_tools}, "plan_legendary" in repr(messages)))
+        if len(steps) == 1:
+            yield {0: DeltaToolCall("load_capability", json.dumps({"id": "legendary_planner"}), tool_call_id="1")}
+        else:
+            yield "ok"
+
+    with agent_module.agent.override(model=FunctionModel(stream_function=model)):
+        [e async for e in agent_module.run(deps, "plan Twilight")]
+
+    (before, before_text), (after, after_text) = steps
+    assert "load_capability" in before
+    assert "plan_legendary" not in before and not before_text
+    assert "plan_legendary" in after and after_text  # the tool and its instructions arrive after loading
+    # The framework's messages about the load are not shown as the player's.
+    assert [t["text"] for t in transcript(deps.session, {})] == ["plan Twilight", "ok"]

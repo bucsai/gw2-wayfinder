@@ -133,3 +133,210 @@ async def test_image_errors_pause_and_are_not_cached(wiki):
     with pytest.raises(WikiUnavailable):
         await wiki.image("A.png")
     assert api.call_count == 1
+
+
+def num(value) -> dict:
+    return {"item": [value] if value is not None else []}
+
+
+def ask(results: dict, more: int | None = None) -> dict:
+    data: dict = {"query": {"results": {k: {"fulltext": k, "printouts": p} for k, p in results.items()}}}
+    if more:
+        data["query-continue-offset"] = more
+    return data
+
+
+def recipe(output_id, output, ingredients) -> dict:
+    return {
+        "Has output game id": [output_id],
+        "Has output quantity": [output],
+        "Has ingredient with id": [
+            {"Has ingredient id": num(id_), "Has ingredient quantity": num(count)} for id_, count in ingredients
+        ],
+    }
+
+
+def offer(title, vendor, cost) -> dict:
+    return {
+        "Sells item": [{"fulltext": title}],
+        "Has vendor": [{"fulltext": vendor}],
+        "Has item quantity": [1],
+        "Has item cost": [
+            {"Has item value": {"item": [str(n)]}, "Has item currency": {"item": [currency]}} for n, currency in cost
+        ],
+    }
+
+
+ITEMS = ask(
+    {
+        "Bloodstone Shard": {
+            "Has game id": [20797],
+            "Has collection hint": ["Purchased from a [[Mystic Forge]] vendor for [[Spirit Shard|shards]]."],
+            "Has game description": ["A shard."],
+        },
+        "Gift of Exploration": {
+            "Has game id": [19677],
+            "Has collection hint": [],
+            "Has game description": ["A gift.<br><br>Acquired from exploring all [[Central Tyria]]n maps."],
+        },
+    }
+)
+
+
+@respx.mock
+async def test_items_are_cached_per_id_with_misses(wiki):
+    route = respx.get(API_URL).respond(200, json=ITEMS)
+    items = await wiki.items([20797, 19677, 1])
+    assert items == {
+        20797: {
+            "title": "Bloodstone Shard",
+            "hint": "Purchased from a Mystic Forge vendor for shards.",
+            "description": "A shard.",
+        },
+        19677: {
+            "title": "Gift of Exploration",
+            "hint": "",
+            "description": "A gift. Acquired from exploring all Central Tyrian maps.",
+        },
+    }
+    assert "[[Has game id::20797||19677||1]]" in route.calls.last.request.url.params["query"]
+    assert await wiki.items([1, 20797]) == {20797: items[20797]}
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_item_ids_by_title(wiki):
+    route = respx.get(API_URL).respond(
+        200, json=ask({"Seer Runestone": {"Has game id": [109666]}, "Spirit Shard": {"Has game id": []}})
+    )
+    assert await wiki.item_ids(["Seer Runestone", "Spirit Shard"]) == {"Seer Runestone": 109666}
+    assert route.calls.last.request.url.params["query"].startswith(
+        "[[Seer Runestone||Spirit Shard]][[Has context::Item]]"
+    )
+
+
+@respx.mock
+async def test_forge_recipes_skip_chance_and_unknown_ingredients(wiki):
+    respx.get(API_URL).respond(
+        200,
+        json=ask(
+            {
+                "Mystic Clover#recipe2": recipe(19675, 10, [(19976, 10), (19721, 10)]),
+                "Mystic Clover#recipe1": recipe(19675, 1, [(19976, 1), (19721, 1)]),
+                "Mystic Clover#recipe3": recipe(19675, 0.31, [(19976, 1)]),
+                "Gift of Twilight#recipe1": recipe(19648, 1, [(19621, 1), (None, 100)]),
+            }
+        ),
+    )
+    recipes = await wiki.forge_recipes([19675, 19648])
+    assert recipes == {
+        19675: [
+            {"output": 1, "ingredients": [{"id": 19976, "count": 1}, {"id": 19721, "count": 1}]},
+            {"output": 10, "ingredients": [{"id": 19976, "count": 10}, {"id": 19721, "count": 10}]},
+        ]
+    }
+
+
+@respx.mock
+async def test_ask_follows_continue_offset(wiki):
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=ask({"A#recipe1": recipe(1, 1, [(2, 1)])}, more=500)),
+        httpx.Response(200, json=ask({"B#recipe1": recipe(3, 1, [(4, 1)])})),
+    ]
+    calls = []
+    assert set(await wiki.forge_recipes([1, 3], on_fetch=lambda: calls.append(1))) == {1, 3}
+    assert route.calls.last.request.url.params["query"].endswith("|offset=500")
+    assert len(calls) == 2
+
+
+@respx.mock
+async def test_vendor_offers_query_by_title_and_merge_vendors(wiki):
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=ITEMS),
+        httpx.Response(
+            200,
+            json=ask(
+                {
+                    "Miyani#vendor7": offer("Bloodstone Shard", "Miyani", [(200, "Spirit Shard")]),
+                    "Mystic Forge Attendant#vendor7": offer(
+                        "Bloodstone Shard", "Mystic Forge Attendant", [(200, "Spirit Shard")]
+                    ),
+                    "Lyhr#vendor1": offer("Bloodstone Shard", "Lyhr", [(3, "Mystic Coin"), (3, "Obsidian Shard")]),
+                    "Miyani#vendor16": offer("Bloodstone Shard", "Miyani", [(3, "Obsidian Shard"), (3, "Mystic Coin")]),
+                }
+            ),
+        ),
+    ]
+    offers = await wiki.vendor_offers([20797, 19677])
+    assert offers == {
+        20797: [
+            {
+                "vendors": ["Lyhr", "Miyani"],
+                "quantity": 1,
+                "cost": [{"count": 3, "currency": "Mystic Coin"}, {"count": 3, "currency": "Obsidian Shard"}],
+            },
+            {
+                "vendors": ["Miyani", "Mystic Forge Attendant"],
+                "quantity": 1,
+                "cost": [{"count": 200, "currency": "Spirit Shard"}],
+            },
+        ]
+    }
+    query = route.calls.last.request.url.params["query"]
+    assert query.startswith("[[Sells item::Bloodstone Shard||Gift of Exploration]][[Is historical::f]]")
+    assert await wiki.vendor_offers([20797, 19677]) == offers
+    assert route.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        {"warnings": {"ask": {"warnings": "Query timed out"}}, "query": {"results": []}},
+        {"query": {"results": [], "errors": ["Query timed out"]}},
+        {"batchcomplete": True},
+    ],
+)
+@respx.mock
+async def test_failed_query_is_not_cached_and_pauses(wiki, failed):
+    route = respx.get(API_URL).respond(200, json=failed)
+    with pytest.raises(WikiUnavailable):
+        await wiki.items([20797])
+    with pytest.raises(WikiUnavailable):
+        await wiki.items([20797])
+    assert route.call_count == 1
+
+    wiki._paused_until = 0
+    route.respond(200, json=ITEMS)
+    assert 20797 in await wiki.items([20797])
+
+
+def search(titles, suggestion=None) -> dict:
+    query: dict = {"search": [{"title": t, "snippet": ""} for t in titles]}
+    if suggestion:
+        query["searchinfo"] = {"suggestion": suggestion}
+    return {"query": query}
+
+
+@respx.mock
+async def test_search_follows_the_suggested_spelling(wiki):
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=search(["Tyria (world)"], suggestion="wages of stars")),
+        httpx.Response(200, json=search(["Wages of Stars"])),
+    ]
+    calls = []
+    results = await wiki.search("Wage of Stars", on_fetch=lambda: calls.append(1))
+    assert [r["title"] for r in results] == ["Wages of Stars"]
+    assert route.calls.last.request.url.params["srsearch"] == "wages of stars"
+    assert len(calls) == 2
+    assert await wiki.search("wage of stars") == results
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_search_keeps_an_exact_title_match(wiki):
+    route = respx.get(API_URL).respond(200, json=search(["Zap", "Bolt"], suggestion="map"))
+    assert [r["title"] for r in await wiki.search("zap")] == ["Zap", "Bolt"]
+    assert route.call_count == 1

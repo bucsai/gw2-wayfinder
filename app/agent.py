@@ -14,6 +14,7 @@ from pydantic_ai.run import AgentRunResultEvent
 
 from app import config
 from app.tools import TOOLS, Deps
+from app.tools.legendary import capability as legendary_planner
 
 INSTRUCTIONS = """\
 You are GW2 Wayfinder, a Guild Wars 2 assistant. You answer questions about the game and about the player's account.
@@ -43,6 +44,7 @@ agent = Agent(
     deps_type=Deps,
     instructions=INSTRUCTIONS,
     tools=TOOLS,
+    capabilities=[legendary_planner],
     model_settings=AnthropicModelSettings(anthropic_effort="low", anthropic_cache=True),
     defer_model_check=True,
 )

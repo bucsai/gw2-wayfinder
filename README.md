@@ -45,8 +45,9 @@ flowchart LR
 The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for:
 
 - Account: overview, characters, character gear and build, wallet, item search across storage, Trading Post orders, achievements, Wizard's Vault, weekly clears
-- Game data: items, Trading Post prices, recipes, achievements, specializations with their traits, skills
+- Game data: items, Trading Post prices, recipes, achievements, specializations with their traits, skills, where to get an item (vendors, achievements, wiki hints)
 - Wiki: search and page reading
+- Legendary planner: loaded only when a chat needs it. It works out what is still needed for a legendary as a checklist, from the recipe tree, Mystic Forge recipes on the wiki and what the account owns. Asking again later shows the progress.
 
 Tools that need a permission the key lacks are hidden from the agent. A few more details:
 
@@ -54,6 +55,8 @@ Tools that need a permission the key lacks are hidden from the agent. A few more
 - Answers can show item, currency, skill, trait, specialization, profession, elite specialization, crafting discipline and coin icons. The browser loads them from `/icons/{kind}/{id}.png`. The server looks up the icon URL in the GW2 API, fetches the image from render.guildwars2.com once, keeps it in the cache and serves it with a one-year `Cache-Control`. Unknown ids and failed fetches are retried after a day.
 - Profession and elite specialization icons come from the wiki in color, through the wiki client below. Only names the GW2 API knows are looked up. If the wiki has no icon, the single-colored API icon is used.
 - Wiki results are cached without expiry. Wiki requests run one at a time, at most one per second, and stop for a while when the wiki is busy.
+- Mystic Forge recipes and vendor offers come from the wiki's semantic data, a batch of items per request. The legendary planner and the item sources tool may each make up to 20 wiki requests per call, within a limit of 50 per chat.
+- A background job indexes achievements by the items they reward once a day, so collections can be suggested as a source.
 - Usage limits per API key, in any 10 minutes: at most 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
 - Users can opt in to keeping their chat under the message box. Each answer is then stored as the model saw it, with aliases, and with emails and keys removed: message, answer, tools used, tokens, duration, error type and the run's full message history. Rows are deleted after 30 days.
 - Kept answers store a user ID: an HMAC of the GW2 account ID with `USER_ID_SECRET`. It is the same for all keys of an account and can't be linked to the account without the secret.

@@ -2,15 +2,20 @@ from collections import Counter
 
 from pydantic_ai import RunContext
 
-from app.tools import PRICE_TTL, STATIC_TTL, Deps, after_fees, clean, coins, item_names, tool
+from app.tools import (
+    PRICE_TTL,
+    STATIC_TTL,
+    Deps,
+    after_fees,
+    clean,
+    coins,
+    find_recipes,
+    item_names,
+    tool,
+    wiki_counter,
+)
 
-WIKI_FETCHES_PER_RUN = 3
-WIKI_FETCHES_PER_SESSION = 20
 TIERS = {1: "Adept", 2: "Master", 3: "Grandmaster"}
-
-
-class WikiLimitReached(Exception):
-    pass
 
 
 @tool()
@@ -79,8 +84,7 @@ async def get_prices(ctx: RunContext[Deps], ids: list[int], quantities: dict[int
 async def get_recipes(ctx: RunContext[Deps], item_id: int) -> dict:
     """Get the crafting recipes that produce an item."""
     gw2 = ctx.deps.gw2
-    recipe_ids = await gw2.get_cached("/recipes/search", STATIC_TTL, {"output": item_id})
-    recipes = (await gw2.get_many("/recipes", recipe_ids, STATIC_TTL)).values()
+    recipes = (await find_recipes(gw2, [item_id])).get(item_id, [])
     ingredient_ids = [i["id"] for r in recipes for i in r["ingredients"] if i["type"] == "Item"]
     names = await item_names(gw2, ingredient_ids)
     return {
@@ -174,30 +178,18 @@ async def get_skills(ctx: RunContext[Deps], ids: list[int]) -> dict:
     }
 
 
-def _count_wiki_fetch(deps: Deps):
-    def on_fetch():
-        if deps.wiki_fetches >= WIKI_FETCHES_PER_RUN or deps.session.wiki_fetches >= WIKI_FETCHES_PER_SESSION:
-            raise WikiLimitReached()
-        deps.wiki_fetches += 1
-        deps.session.wiki_fetches += 1
-
-    return on_fetch
-
-
 @tool()
 async def wiki_search(ctx: RunContext[Deps], query: str) -> dict:
-    """Search the official GW2 Wiki. Returns page titles with short snippets."""
-    try:
-        return {"results": await ctx.deps.wiki.search(query, _count_wiki_fetch(ctx.deps))}
-    except WikiLimitReached:
-        return {"error": "Wiki request limit reached. Answer with what you have."}
+    """Search the official GW2 Wiki. Returns page titles with short snippets.
+
+    To find an item, skill or other thing by name, search for the name only, such as "Zap". Extra words such as
+    "guild wars 2", "exotic" or "legendary" rank other pages first. Misspelled names are corrected.
+    """
+    return {"results": await ctx.deps.wiki.search(query, wiki_counter(ctx.deps))}
 
 
 @tool()
 async def wiki_page(ctx: RunContext[Deps], title: str) -> dict:
     """Read a GW2 Wiki page by exact title. Returns the page text and any game ids from its infobox."""
-    try:
-        page = await ctx.deps.wiki.page(title, _count_wiki_fetch(ctx.deps))
-    except WikiLimitReached:
-        return {"error": "Wiki request limit reached. Answer with what you have."}
+    page = await ctx.deps.wiki.page(title, wiki_counter(ctx.deps))
     return page or {"error": "Page not found. Use wiki_search to find the exact title."}
