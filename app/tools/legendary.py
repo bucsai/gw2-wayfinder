@@ -208,7 +208,8 @@ To plan a legendary or check progress on one:
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
-3. Show the plan as a markdown task list in the order of the steps: - [x] for done, - [ ] for open. Give every open \
+3. Show the plan as a markdown task list, not a table, in the order of the steps: - [x] for done, - [ ] for open. \
+The player ticks it off over time. Give every open \
 step its own line with have/need, the missing count as given, and the price or where to get it. Don't group or \
 estimate open steps, and don't refer to tool results: the player only sees your answer. Collapse done steps into one \
 line, such as "- [x] 12 materials done".
