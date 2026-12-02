@@ -19,7 +19,7 @@ from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import Session, SessionStore, load_session, new_chat_id, transcript
 from app.tools import Deps
-from app.tools.legendary import build_rewards_index
+from app.tools.sources import build_rewards_index
 from app.transcripts import Record, Transcripts
 from app.wiki import WikiClient
 

@@ -3,17 +3,14 @@ from urllib.parse import quote
 
 from pydantic_ai import RunContext
 
-from app.tools import STATIC_TTL, Deps, after_fees, coins, item_names, tool
-
-
-async def _get(ctx: RunContext[Deps], path: str, params: dict | None = None):
-    return await ctx.deps.gw2.get(path, key=ctx.deps.key, params=params)
+from app.gw2 import GW2Error
+from app.tools import STATIC_TTL, Deps, account_get, after_fees, coins, item_names, tool
 
 
 @tool("account")
 async def account_overview(ctx: RunContext[Deps]) -> dict:
     """Get an overview of the player's account: age, expansions, fractal level, WvW rank, achievement points, guilds."""
-    account = await _get(ctx, "/account")
+    account = await account_get(ctx, "/account")
     session = ctx.deps.session
     overview = {
         "account": session.pseudo.alias(account["name"], "account"),
@@ -29,7 +26,7 @@ async def account_overview(ctx: RunContext[Deps]) -> dict:
         "key_permissions": sorted(session.permissions),
     }
     if "progression" in session.permissions:
-        mastery = await _get(ctx, "/account/mastery/points")
+        mastery = await account_get(ctx, "/account/mastery/points")
         overview["mastery_points"] = mastery.get("totals", [])
     return overview
 
@@ -37,7 +34,7 @@ async def account_overview(ctx: RunContext[Deps]) -> dict:
 @tool("account", "characters")
 async def list_characters(ctx: RunContext[Deps]) -> dict:
     """List the player's characters with profession, race, level and crafting."""
-    characters = await _get(ctx, "/characters", {"ids": "all"})
+    characters = await account_get(ctx, "/characters", {"ids": "all"})
     pseudo = ctx.deps.session.pseudo
     return {
         "characters": [
@@ -67,7 +64,7 @@ async def character_details(ctx: RunContext[Deps], character: str) -> dict:
     if name is None:
         return {"error": f"Unknown character {character!r}. Use list_characters."}
     gw2 = ctx.deps.gw2
-    c = await _get(ctx, f"/characters/{quote(name)}")
+    c = await account_get(ctx, f"/characters/{quote(name)}")
     # The active equipment tab lists every slot, including Legendary Armory items.
     tab = next((t for t in c.get("equipment_tabs", []) if t.get("is_active")), {})
     equipment = [e for e in tab.get("equipment", []) if e.get("slot")]
@@ -135,7 +132,7 @@ async def character_details(ctx: RunContext[Deps], character: str) -> dict:
 @tool("account", "wallet")
 async def wallet(ctx: RunContext[Deps]) -> dict:
     """Get the player's currencies (gold, karma, laurels and so on)."""
-    entries = await _get(ctx, "/account/wallet")
+    entries = await account_get(ctx, "/account/wallet")
     currencies = await ctx.deps.gw2.get_many("/currencies", [e["id"] for e in entries], STATIC_TTL)
     return {
         "wallet": [
@@ -161,12 +158,12 @@ async def owned_items(ctx: RunContext[Deps]) -> Counter[tuple[int, str]]:
             if slot:
                 counts[(slot["id"], location)] += slot.get("count", 1)
 
-    add(await _get(ctx, "/account/bank"), "Bank")
-    add(await _get(ctx, "/account/materials"), "Material storage")
-    add(await _get(ctx, "/account/inventory"), "Shared inventory")
+    add(await account_get(ctx, "/account/bank"), "Bank")
+    add(await account_get(ctx, "/account/materials"), "Material storage")
+    add(await account_get(ctx, "/account/inventory"), "Shared inventory")
     if "characters" in ctx.deps.session.permissions:
         pseudo = ctx.deps.session.pseudo
-        for c in await _get(ctx, "/characters", {"ids": "all"}):
+        for c in await account_get(ctx, "/characters", {"ids": "all"}):
             for bag in c.get("bags") or []:
                 add((bag or {}).get("inventory"), pseudo.alias(c["name"], "character"))
     return counts
@@ -202,9 +199,9 @@ async def trading_post_orders(ctx: RunContext[Deps]) -> dict:
 
     listings_net_total is what the listings pay out after the 10% exchange fee (the listing fee is already paid).
     """
-    buys = await _get(ctx, "/commerce/transactions/current/buys")
-    sells = await _get(ctx, "/commerce/transactions/current/sells")
-    delivery = await _get(ctx, "/commerce/delivery")
+    buys = await account_get(ctx, "/commerce/transactions/current/buys")
+    sells = await account_get(ctx, "/commerce/transactions/current/sells")
+    delivery = await account_get(ctx, "/commerce/delivery")
     names = await item_names(ctx.deps.gw2, [t["item_id"] for t in buys + sells] + [i["id"] for i in delivery["items"]])
 
     def orders(transactions):
@@ -229,10 +226,22 @@ async def trading_post_orders(ctx: RunContext[Deps]) -> dict:
     }
 
 
+async def account_achievements(ctx: RunContext[Deps], ids) -> dict[int, dict]:
+    """The player's progress by achievement id. Achievements without progress are left out."""
+    if not ids:
+        return {}
+    try:
+        return {a["id"]: a for a in await account_get(ctx, "/account/achievements", {"ids": ",".join(map(str, ids))})}
+    except GW2Error as e:
+        if str(e) == "Not found.":  # none of them has progress
+            return {}
+        raise
+
+
 @tool("account", "progression")
 async def achievement_progress(ctx: RunContext[Deps], ids: list[int]) -> dict:
     """Get the player's progress on achievements by achievement id."""
-    progress = {a["id"]: a for a in await _get(ctx, "/account/achievements", {"ids": ",".join(map(str, ids))})}
+    progress = await account_achievements(ctx, ids)
     info = await ctx.deps.gw2.get_many("/achievements", ids, STATIC_TTL)
     return {
         "achievements": [
@@ -254,7 +263,7 @@ async def wizards_vault(ctx: RunContext[Deps]) -> dict:
     """Get the player's Wizard's Vault daily, weekly and special objectives with progress."""
     result = {}
     for period in ("daily", "weekly", "special"):
-        data = await _get(ctx, f"/account/wizardsvault/{period}")
+        data = await account_get(ctx, f"/account/wizardsvault/{period}")
         result[period] = [
             {
                 "objective": o["title"],
@@ -272,8 +281,8 @@ async def wizards_vault(ctx: RunContext[Deps]) -> dict:
 async def weekly_clears(ctx: RunContext[Deps]) -> dict:
     """Get what the player completed since the last reset: raids, dungeons, world bosses, map chests."""
     return {
-        "raid_encounters": await _get(ctx, "/account/raids"),
-        "dungeon_paths": await _get(ctx, "/account/dungeons"),
-        "world_bosses": await _get(ctx, "/account/worldbosses"),
-        "map_chests": await _get(ctx, "/account/mapchests"),
+        "raid_encounters": await account_get(ctx, "/account/raids"),
+        "dungeon_paths": await account_get(ctx, "/account/dungeons"),
+        "world_bosses": await account_get(ctx, "/account/worldbosses"),
+        "map_chests": await account_get(ctx, "/account/mapchests"),
     }
