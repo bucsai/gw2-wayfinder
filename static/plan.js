@@ -33,13 +33,18 @@ function planWidget(plan) {
   }
   section.append(withContent(element("div", "table"), table));
 
+  // The bar counts every step, so it moves often. The label also counts the parts the item is made from, which are
+  // the rows shown at first.
   const steps = flatten(tree);
   const done = steps.filter((step) => step.done).length;
+  const parts = tree.parts.length ? tree.parts : [tree];
+  const partsDone = parts.filter((part) => part.done).length;
   const progress = document.createElement("progress");
   progress.max = steps.length;
   progress.value = done;
   progress.setAttribute("aria-label", "Steps done");
-  section.append(withContent(element("div", "plan-progress"), progress, `${done} of ${steps.length} steps done`));
+  section.append(withContent(element("div", "plan-progress"), progress,
+    `${partsDone} of ${parts.length} parts · ${done} of ${steps.length} steps done`));
 
   const toggles = [];
   const controls = element("div", "plan-controls");
