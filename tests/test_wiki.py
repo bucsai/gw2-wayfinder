@@ -269,3 +269,25 @@ async def test_vendor_offers_query_by_title_and_merge_vendors(wiki):
     assert query.startswith("[[Sells item::Bloodstone Shard||Gift of Exploration]][[Is historical::f]]")
     assert await wiki.vendor_offers([20797, 19677]) == offers
     assert route.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "failed",
+    [
+        {"warnings": {"ask": {"warnings": "Query timed out"}}, "query": {"results": []}},
+        {"query": {"results": [], "errors": ["Query timed out"]}},
+        {"batchcomplete": True},
+    ],
+)
+@respx.mock
+async def test_failed_query_is_not_cached_and_pauses(wiki, failed):
+    route = respx.get(API_URL).respond(200, json=failed)
+    with pytest.raises(WikiUnavailable):
+        await wiki.items([20797])
+    with pytest.raises(WikiUnavailable):
+        await wiki.items([20797])
+    assert route.call_count == 1
+
+    wiki._paused_until = 0
+    route.respond(200, json=ITEMS)
+    assert 20797 in await wiki.items([20797])

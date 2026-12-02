@@ -27,6 +27,7 @@ MAX_PAGE_CHARS = 8000
 ASK_BATCH = 50  # ids per semantic query
 ASK_LIMIT = 500  # results per request
 MAX_HINT_CHARS = 300
+DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
 
 
 class WikiUnavailable(Exception):
@@ -170,7 +171,11 @@ class WikiClient:
             if on_fetch:
                 on_fetch()
             data = await self._request({"action": "ask", "query": f"{query}|limit={ASK_LIMIT}|offset={offset}"})
-            page = data.get("query", {}).get("results") or {}
+            # A failed query can come back as a normal response with warnings and no results. Don't cache it.
+            if "query" not in data or "warnings" in data or data["query"].get("errors"):
+                self._paused_until = time.monotonic() + DEFAULT_PAUSE
+                raise WikiUnavailable()
+            page = data["query"].get("results") or {}
             results += page.values() if isinstance(page, dict) else page
             offset = data.get("query-continue-offset")
             if not offset:
@@ -250,9 +255,9 @@ class WikiClient:
 
 def _retry_after(response: httpx.Response) -> float:
     try:
-        return min(max(float(response.headers.get("Retry-After", 60)), 5), 600)
+        return min(max(float(response.headers.get("Retry-After", DEFAULT_PAUSE)), 5), 600)
     except ValueError:
-        return 60
+        return DEFAULT_PAUSE
 
 
 def _any(values) -> str:
