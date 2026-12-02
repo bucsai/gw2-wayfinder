@@ -2,8 +2,8 @@
 // tree. Each open step has a button that asks Wayfinder how to do it. Coins come from answer.js, ask from app.js.
 
 function planWidget(plan) {
-  const { tree, summary } = plan;
-  const currencyNames = Object.fromEntries(summary.currencies.map((c) => [c.id, c.name]));
+  const { tree, totals } = plan;
+  const currencyNames = Object.fromEntries(totals.map((c) => [c.id, c.name]));
   const section = element("section", "plan");
   section.setAttribute("aria-label", `Plan for ${tree.name}`);
 
@@ -12,14 +12,26 @@ function planWidget(plan) {
   section.append(title);
   if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
 
-  const totals = element("dl", "plan-totals");
-  const total = (name, ...value) => totals.append(element("dt", "", name), withContent(element("dd"), ...value));
-  total("Gold", gold(summary.gold));
-  for (const c of summary.currencies) {
-    const need = amount(c.need, c.id, c.name);
-    total(c.name, ...(c.have === undefined ? [need] : [`${c.have.toLocaleString()} / `, need]));
+  // What the plan costs. With the wallet, also what the player has and what is still missing.
+  const table = element("table", "plan-totals");
+  const known = totals.some((c) => c.have !== undefined);
+  const value = (c, count) => (c.id === 1 ? gold(count) : amount(count, c.id, c.name));
+  const cell = (tag, ...content) => withContent(element(tag), ...content);
+  const have = (c) => Object.assign(c, { className: "have" });
+  if (known) table.createTHead().append(cell("tr", cell("td"), have(cell("th", "Have")), cell("th", "Need"), cell("th", "Missing")));
+  const body = table.createTBody();
+  for (const c of totals) {
+    const row = cell("tr", cell("th", c.name));
+    if (known) row.append(have(cell("td", value(c, c.have))));
+    row.append(cell("td", value(c, c.need)));
+    if (known) {
+      const missing = c.missing ? cell("td", "−", value(c, c.missing)) : cell("td", "✓");
+      missing.className = c.missing ? "short" : "enough";
+      row.append(missing);
+    }
+    body.append(row);
   }
-  section.append(totals);
+  section.append(withContent(element("div", "table"), table));
 
   const steps = flatten(tree);
   const done = steps.filter((step) => step.done).length;
@@ -39,13 +51,14 @@ function planWidget(plan) {
   }
   section.append(controls);
 
-  const step = (node) => {
+  // Only the first level is open at first, so the next steps show without scrolling.
+  const step = (node, depth = 0) => {
     const li = document.createElement("li");
     const line = element("div", node.done ? "step done" : "step");
     li.append(line);
     if (node.parts.length) {
       const list = element("ul");
-      list.append(...node.parts.map(step));
+      list.append(...node.parts.map((part) => step(part, depth + 1)));
       const toggle = element("button", "toggle");
       toggle.type = "button";
       toggle.setAttribute("aria-label", `Show or hide the parts of ${node.name}`);
@@ -53,7 +66,7 @@ function planWidget(plan) {
         list.hidden = !open;
         toggle.setAttribute("aria-expanded", String(open));
       };
-      set(!node.done);
+      set(depth === 0);
       toggle.addEventListener("click", () => set(list.hidden));
       toggles.push(set);
       line.append(toggle);

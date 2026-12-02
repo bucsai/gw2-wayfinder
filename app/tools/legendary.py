@@ -246,22 +246,20 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
     widget_tree, total = build(tree(plan, item_id), 0)
-    other = [
-        {
-            "id": c,
-            "name": currencies.get(c, {}).get("name", str(c)),
-            "need": n,
-            **({"have": have.get(c, 0)} if have else {}),
-        }
-        for c, n in total.items()
-        if c != COIN
-    ]
+    # Gold first, then other currencies. With the wallet, also what the player has and what is still missing.
+    totals = []
+    for c, n in sorted(total.items(), key=lambda cn: cn[0] != COIN):
+        row = {"id": c, "name": "Gold" if c == COIN else currencies.get(c, {}).get("name", str(c)), "need": n}
+        if {"account", "wallet"} <= permissions:
+            row |= {"have": have.get(c, 0), "missing": max(0, n - have.get(c, 0))}
+        totals.append(row)
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
-    result["summary"] = {
-        "gold": coins(total[COIN]),
-        "currencies": [{k: v for k, v in c.items() if k != "id"} for c in other],
-    }
+    result["totals"] = [
+        {"currency": t["name"]}
+        | {k: coins(v) if t["id"] == COIN else v for k, v in t.items() if k not in ("id", "name")}
+        for t in totals
+    ]
     if {"account", "inventories", "unlocks"} <= permissions:
         armory = await account_get(ctx, "/account/legendaryarmory")
         result["in_legendary_armory"] = any(e["id"] == item_id for e in armory)
@@ -274,7 +272,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         notes.append("Some recipes or vendors could not be read from the wiki. Asking again later fills them in.")
     if notes:
         result["notes"] = notes
-    widget = {"tree": widget_tree, "summary": {"gold": total[COIN], "currencies": other}, "notes": notes}
+    widget = {"tree": widget_tree, "totals": totals, "notes": notes}
     widget["in_legendary_armory"] = result.get("in_legendary_armory", False)
     return ToolReturn(result, metadata={"plan": widget})
 

@@ -169,10 +169,10 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert result["steps"][1]["how"] == "Craft: Weaponsmith 400"
     assert result["steps"][1]["cost"] == "7s 50c, 100 Karma"  # 6 Ingots, 3 Shards from the vendor and the Karma
     assert result["steps"][3]["how"] == "Vendor: Trader"
-    assert result["summary"] == {
-        "gold": "9s 50c",
-        "currencies": [{"name": "Karma", "need": 100, "have": 40}],
-    }  # fmt: skip
+    assert result["totals"] == [
+        {"currency": "Gold", "need": "9s 50c", "have": "0c", "missing": "9s 50c"},
+        {"currency": "Karma", "need": 100, "have": 40, "missing": 60},
+    ]
     assert result["in_legendary_armory"] is False
     assert "notes" not in result
 
@@ -180,10 +180,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert (tree["name"], tree["done"], tree["cost"]) == ("Legend", False, {1: 950, 2: 100})
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
-    assert plan["summary"] == {
-        "gold": 950,
-        "currencies": [{"id": 2, "name": "Karma", "need": 100, "have": 40}],
-    }  # fmt: skip
+    assert plan["totals"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
 
 
 @respx.mock
