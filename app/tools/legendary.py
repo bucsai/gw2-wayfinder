@@ -138,22 +138,24 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
     return plan
 
 
-def in_order(plan: Plan, item_id: int) -> list[int]:
-    """Step ids so that each part is finished before what it goes into, one part of the item after another."""
-    order: list[int] = []
+def in_order(plan: Plan, item_id: int) -> dict[int, int]:
+    """Step ids with their level in the recipe tree, in order: each part is finished before what it goes into, one
+    part of the item after another. An ingredient used in several parts is listed under the first one.
+    """
+    order: dict[int, int] = {}
+    seen: set[int] = set()
 
-    def visit(id_: int) -> None:
-        if id_ in order or id_ not in plan.steps:
+    def visit(id_: int, level: int) -> None:
+        if id_ in seen or id_ not in plan.steps:
             return
-        order.append(id_)  # marks it as seen; moved to the end once its ingredients are in
+        seen.add(id_)
         recipe = plan.steps[id_].recipe
         for x in recipe["ingredients"] if recipe else []:
             if x["type"] == "Item":
-                visit(x["id"])
-        order.remove(id_)
-        order.append(id_)
+                visit(x["id"], level + 1)
+        order[id_] = level
 
-    visit(item_id)
+    visit(item_id, 0)
     return order
 
 
@@ -166,7 +168,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     account. Call it again to check progress.
 
     item_id is the item's id. Steps are numbered in the order to do them, done steps included, each with have, need
-    and missing. Each part is finished before the part that uses it.
+    and missing. Each part is finished before the part that uses it, and is indented one level more.
     to_buy and to_get map item ids to the missing counts, ready to pass as quantities to get_prices and item_sources.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -189,9 +191,10 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
         "get": "Get, see item_sources",
     }
     rows, missing = [], {"buy": {}, "get": {}}
-    for n, id_ in enumerate(in_order(plan, item_id), 1):
+    for n, (id_, level) in enumerate(in_order(plan, item_id).items(), 1):
         s = plan.steps[id_]
-        row: dict[str, Any] = {"step": n, "done": s.have >= s.need, "item": names.get(id_, id_), "id": id_}
+        row: dict[str, Any] = {"step": n, "indent": "&emsp;" * level, "done": s.have >= s.need}
+        row |= {"item": names.get(id_, id_), "id": id_}
         row |= {"have": s.have, "need": s.need, "missing": max(0, s.need - s.have)}
         if s.action:
             row["do"] = do[s.action].format(s.recipe["source"] if s.recipe else "")
@@ -226,10 +229,10 @@ To plan a legendary or check progress on one:
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
 3. Show the plan as one checklist table the player follows from top to bottom, with every step in the given order. \
-Columns: the step number, ✅ for done or ⬜ for open, the item with its icon, have/need, missing as given, and how: \
-"Buy on the Trading Post" with sell_total from get_prices, the first vendor or source with its total_cost from \
-item_sources, or the discipline, Mystic Forge or vendor to make it with. Keep done steps in place so progress shows. \
-Don't group, reorder or estimate rows.
+Columns: the step number, ✅ for done or ⬜ for open, the item (its indent exactly as given, then its icon and \
+name), have/need, missing as given, and how: "Buy on the Trading Post" with sell_total from get_prices, the first \
+vendor or source with its total_cost from item_sources, or the discipline, Mystic Forge or vendor to make it with. \
+Keep done steps in place so progress shows. Don't group, reorder or estimate rows.
 4. Then a totals table: the Trading Post cost from get_prices totals (buying instantly costs the sell total, buy \
 orders cost the buy total), then each wallet currency needed from item_sources with need and have. Vendor total_cost \
 is for the whole quantity, not each.

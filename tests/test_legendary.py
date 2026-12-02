@@ -158,7 +158,7 @@ async def test_plan_legendary_lists_steps_and_missing_counts(gw2):
 
     assert [s["item"] for s in result["steps"]] == ["Ingot", "Shard", "Gift", "Precursor", "Ore", "Legend"]
     assert result["steps"][0] == {
-        "step": 1, "done": False, "item": "Ingot", "id": 5,
+        "step": 1, "indent": "&emsp;&emsp;", "done": False, "item": "Ingot", "id": 5,
         "have": 4, "need": 10, "missing": 6, "do": "Buy on the Trading Post",
     }  # fmt: skip
     assert result["steps"][2]["do"] == "Craft (Weaponsmith 400)"
