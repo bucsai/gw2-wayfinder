@@ -84,10 +84,16 @@
 .plan { margin-top: var(--space-3); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .plan h3 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); font-size: 1.05rem; }
 .plan .table { margin: 0; }
-.plan-totals { border-collapse: collapse; }
-.plan-totals :is(th, td) { padding: 2px 0 2px var(--space-5); text-align: right; white-space: nowrap; }
-.plan-totals :is(th, td):first-child { padding-left: 0; }
-.plan-totals thead th { font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+/* Lined like the tables in answers. */
+.plan-totals { width: 100%; border-collapse: collapse; }
+.plan-totals :is(th, td) {
+  padding: 6px 10px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--line);
+}
+.plan-totals tr:last-child :is(th, td) { border-bottom: 0; }
+.plan-totals thead th {
+  font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
+  border-bottom-color: var(--gold);
+}
 .plan-totals tbody th { font-weight: normal; text-align: left; color: var(--muted); }
 /* The whole shortfall in the error color, not in the coin and currency colors. */
 .plan-totals .short, .plan-totals .short :is(.coin, .with-icon) { color: var(--error); }
@@ -248,7 +254,7 @@
   .message.assistant { padding: 22px 22px 24px; }
   .answer td { white-space: nowrap; }
   .plan { padding: var(--space-3); }
-  .plan-totals :is(th, td) { padding-left: var(--space-3); }
+  .plan-totals :is(th, td) { padding: 6px; }
   /* Missing says what matters, so Have makes room for it. */
   .plan-totals .have { display: none; }
   .plan-totals :is(th, td, .coins) { white-space: normal; }
