@@ -47,6 +47,8 @@ class Step:
 @dataclass
 class Plan:
     steps: dict[int, Step] = field(default_factory=dict)
+    # How much each made item uses of each ingredient: (item id, "Item" or "Currency", ingredient id) -> count
+    uses: Counter[tuple[int, str, int]] = field(default_factory=Counter)
     wiki_incomplete: bool = False
 
 
@@ -134,6 +136,7 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
             if step.recipe:
                 crafts = math.ceil(missing / step.recipe["output"])
                 for x in step.recipe["ingredients"]:
+                    plan.uses[id_, x["type"], x["id"]] += x["count"] * crafts
                     if x["type"] == "Item":
                         below[x["id"]] += x["count"] * crafts
         if not below:
@@ -143,21 +146,38 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
 
 
 def tree(plan: Plan, item_id: int) -> dict:
-    """The steps as a tree of {id, parts}, each item with its ingredients as parts. An ingredient used in several
-    parts is listed under the first one.
+    """The steps as a tree of {id, need, have, currencies, parts}. An item used by several parts is listed under
+    each with its share. Owned items go to the first places that need them, and each place of a made item gets its
+    share of the ingredients by how many of it are still missing there. currencies are the recipe's own.
     """
-    seen: set[int] = set()
+    have_left = {i: s.have for i, s in plan.steps.items()}
+    missing_left = {i: s.need - s.have for i, s in plan.steps.items()}
+    uses_left = plan.uses.copy()
 
-    def node(id_: int) -> dict:
-        seen.add(id_)
-        recipe = plan.steps[id_].recipe
-        parts = []
-        for x in recipe["ingredients"] if recipe else []:
-            if x["type"] == "Item" and x["id"] in plan.steps and x["id"] not in seen:
-                parts.append(node(x["id"]))
-        return {"id": id_, "parts": parts}
+    def node(id_: int, need: int) -> dict:
+        s = plan.steps[id_]
+        have = min(have_left[id_], need)
+        have_left[id_] -= have
+        missing = need - have
+        parts, currencies = [], Counter[int]()
+        if missing and s.recipe:
+            for x in s.recipe["ingredients"]:
+                key = (id_, x["type"], x["id"])
+                # The last place takes what is left, so the shares add up.
+                share = (
+                    uses_left[key] if missing >= missing_left[id_] else plan.uses[key] * missing // (s.need - s.have)
+                )
+                uses_left[key] -= share
+                if not share:
+                    continue
+                if x["type"] == "Currency":
+                    currencies[x["id"]] += share
+                elif x["id"] in plan.steps:
+                    parts.append(node(x["id"], share))
+        missing_left[id_] -= missing
+        return {"id": id_, "need": need, "have": have, "currencies": currencies, "parts": parts}
 
-    return node(item_id)
+    return node(item_id, plan.steps[item_id].need)
 
 
 PLANNER_TOOLS: list[Tool[Deps]] = []
@@ -169,7 +189,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     costs. Call it again to check progress. The player sees the plan as a widget.
 
     item_id is the item's id. Steps are the recipe tree in order: the item first, then each part followed by its
-    ingredients, done steps included. cost is for the missing count, for made parts the sum of their ingredients.
+    ingredients, done steps included. An item used by several parts is listed under each with its share. cost is for
+    the missing count, for made parts the sum of their ingredients.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
@@ -200,24 +221,22 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         offers = {}
         plan.wiki_incomplete = True
 
-    def own_cost(id_: int) -> tuple[Counter[int], str]:
-        """The step's own cost by currency id, without its ingredients, and how to do it."""
-        s, cost = plan.steps[id_], Counter[int]()
+    def own_cost(n: dict, missing: int) -> tuple[Counter[int], str]:
+        """A place's own cost by currency id, without its ingredients, and how to do it."""
+        id_, s, cost = n["id"], plan.steps[n["id"]], Counter[int]()
+        if not missing:
+            return cost, ""
         if s.action == "buy":
-            cost[COIN] = prices[id_]["sells"]["unit_price"] * missing[id_] if id_ in prices else 0
+            cost[COIN] = prices[id_]["sells"]["unit_price"] * missing if id_ in prices else 0
             return cost, "Trading Post"
         if s.recipe:
-            crafts = math.ceil(missing[id_] / s.recipe["output"])
-            for x in s.recipe["ingredients"]:
-                if x["type"] == "Currency":
-                    cost[x["id"]] += x["count"] * crafts
-            return cost, HOW[s.action].format(s.recipe["source"])
+            return n["currencies"], HOW[s.action].format(s.recipe["source"])
         if id_ in achievement_ids:
             return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
         if id_ in offers:
-            offer, units = rank_offers(offers[id_], missing[id_], have, currency_ids)[0]
+            offer, units = rank_offers(offers[id_], missing, have, currency_ids)[0]
             return wallet_cost(offer, units, currency_ids), f"Vendor: {offer['vendors'][0]}"
-        return cost, "Get" if s.action else ""
+        return cost, "Get"
 
     def cost_text(cost: Counter[int]) -> str:
         return ", ".join(
@@ -229,11 +248,10 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
 
     def build(n: dict, level: int) -> tuple[dict, Counter[int]]:
         """The widget's node for a step, with its cost including its parts."""
-        id_ = n["id"]
-        s = plan.steps[id_]
-        cost, how = own_cost(id_)
-        row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": s.have, "need": s.need}
-        row |= {"missing": missing[id_], "how": how}
+        id_, need, owned = n["id"], n["need"], n["have"]
+        cost, how = own_cost(n, need - owned)
+        row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
+        row |= {"missing": need - owned, "how": how}
         rows.append(row)
         parts = []
         for p in n["parts"]:
@@ -242,7 +260,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
             cost += part_cost
         if cost:
             row["cost"] = cost_text(cost)
-        node = {"id": id_, "name": names.get(id_, str(id_)), "have": s.have, "need": s.need, "done": not missing[id_]}
+        node = {"id": id_, "name": names.get(id_, str(id_)), "have": owned, "need": need, "done": owned >= need}
         return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
     widget_tree, total = build(tree(plan, item_id), 0)

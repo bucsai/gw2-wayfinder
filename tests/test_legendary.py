@@ -184,6 +184,32 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
 
 
 @respx.mock
+async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
+    # The Precursor also takes 3 Ore here, and is crafted since some Dust is owned.
+    precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 4, "count": 3}]}
+    account = {
+        "/recipes": {**RECIPES, 30: precursor},
+        "/account/bank": [{"id": 7, "count": 5}, {"id": 4, "count": 1}],
+        "/account/materials": [],
+        "/account/inventory": [],
+        "/currencies": {},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1)
+    assert isinstance(returned, ToolReturn)
+    tree = returned.metadata["plan"]["tree"]
+
+    def shape(node):
+        return [(p["name"], p["have"], p["need"], shape(p)) for p in node["parts"]]
+
+    assert shape(tree) == [
+        ("Gift", 0, 1, [("Ingot", 0, 10, []), ("Shard", 0, 3, [])]),
+        ("Precursor", 0, 1, [("Dust", 5, 20, []), ("Ore", 1, 3, [])]),  # owned Ore goes to the first place
+        ("Ore", 0, 2, []),
+    ]
+
+
+@respx.mock
 async def test_plan_legendary_without_inventories_says_so(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
