@@ -19,6 +19,7 @@ from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
 from app.sessions import Session, SessionStore, load_session, new_chat_id, transcript
 from app.tools import Deps
+from app.tools.legendary import build_rewards_index
 from app.transcripts import Record, Transcripts
 from app.wiki import WikiClient
 
@@ -42,13 +43,24 @@ async def lifespan(app: FastAPI):
             app.state.wiki = WikiClient(http, cache)
             app.state.sessions = SessionStore()
             app.state.transcripts = transcripts
+            rewards = asyncio.create_task(_index_rewards_daily(app.state.gw2))
             yield
+            rewards.cancel()
         purge.cancel()
 
 
 async def _purge_daily(transcripts: Transcripts) -> None:
     while True:
         transcripts.purge()
+        await asyncio.sleep(86400)
+
+
+async def _index_rewards_daily(gw2: GW2Client) -> None:
+    while True:
+        try:
+            await build_rewards_index(gw2)
+        except Exception as e:
+            log.error("Building the achievement reward index failed: %s", type(e).__name__)
         await asyncio.sleep(86400)
 
 
