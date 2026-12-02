@@ -156,11 +156,12 @@ async def test_plan_legendary_lists_steps_and_missing_counts(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
     result = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories", "unlocks"}), 1)
 
-    assert [s["item"] for s in result["steps"]] == ["Ingot", "Shard", "Precursor", "Ore", "Gift", "Legend"]
+    assert [s["item"] for s in result["steps"]] == ["Ingot", "Shard", "Gift", "Precursor", "Ore", "Legend"]
     assert result["steps"][0] == {
-        "done": False, "item": "Ingot", "id": 5, "have": 4, "need": 10, "missing": 6, "do": "Buy on the Trading Post"
+        "step": 1, "done": False, "item": "Ingot", "id": 5,
+        "have": 4, "need": 10, "missing": 6, "do": "Buy on the Trading Post",
     }  # fmt: skip
-    assert result["steps"][4]["do"] == "Craft (Weaponsmith 400)"
+    assert result["steps"][2]["do"] == "Craft (Weaponsmith 400)"
     assert result["to_buy"] == {5: 6, 4: 1, 3: 1}
     assert result["to_get"] == {6: 3}
     assert result["currencies_for_recipes"] == [{"currency": "Karma", "need": 100}]

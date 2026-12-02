@@ -34,7 +34,6 @@ GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 
 @dataclass
 class Step:
-    depth: int
     action: str = ""  # craft, forge, exchange, buy or get
     recipe: dict | None = None  # {action, source, output, ingredients: [{type, id, count}]}
     need: int = 0
@@ -113,8 +112,7 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
         recipes = await _recipes(gw2, wiki, ids, wiki_ids, plan, on_fetch)
         below: Counter[int] = Counter()
         for id_, need in level.items():
-            step = plan.steps.setdefault(id_, Step(depth))
-            step.depth = max(step.depth, depth)
+            step = plan.steps.setdefault(id_, Step())
             take = min(pool[id_], need)
             pool[id_] -= take
             step.need += need
@@ -140,6 +138,25 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
     return plan
 
 
+def in_order(plan: Plan, item_id: int) -> list[int]:
+    """Step ids so that each part is finished before what it goes into, one part of the item after another."""
+    order: list[int] = []
+
+    def visit(id_: int) -> None:
+        if id_ in order or id_ not in plan.steps:
+            return
+        order.append(id_)  # marks it as seen; moved to the end once its ingredients are in
+        recipe = plan.steps[id_].recipe
+        for x in recipe["ingredients"] if recipe else []:
+            if x["type"] == "Item":
+                visit(x["id"])
+        order.remove(id_)
+        order.append(id_)
+
+    visit(item_id)
+    return order
+
+
 PLANNER_TOOLS: list[Tool[Deps]] = []
 
 
@@ -148,8 +165,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     """Plan what the player still needs to make an item, usually a legendary, as a checklist worked out from the
     account. Call it again to check progress.
 
-    item_id is the item's id. Steps are in the order to do them, done steps included, each with have, need and
-    missing.
+    item_id is the item's id. Steps are numbered in the order to do them, done steps included, each with have, need
+    and missing. Each part is finished before the part that uses it.
     to_buy and to_get map item ids to the missing counts, ready to pass as quantities to get_prices and item_sources.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -171,10 +188,10 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
         "buy": "Buy on the Trading Post",
         "get": "Get, see item_sources",
     }
-    made = ("craft", "forge", "exchange")
     rows, missing = [], {"buy": {}, "get": {}}
-    for id_, s in sorted(plan.steps.items(), key=lambda kv: (-kv[1].depth, kv[1].action in made)):
-        row: dict[str, Any] = {"done": s.have >= s.need, "item": names.get(id_, id_), "id": id_}
+    for n, id_ in enumerate(in_order(plan, item_id), 1):
+        s = plan.steps[id_]
+        row: dict[str, Any] = {"step": n, "done": s.have >= s.need, "item": names.get(id_, id_), "id": id_}
         row |= {"have": s.have, "need": s.need, "missing": max(0, s.need - s.have)}
         if s.action:
             row["do"] = do[s.action].format(s.recipe["source"] if s.recipe else "")
@@ -208,15 +225,16 @@ To plan a legendary or check progress on one:
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
-3. Show the plan in three sections, each a table, in this order: "Buy on the Trading Post", "Get from vendors and \
-other sources" and "Craft and combine". Columns: ✅ for done or ⬜ for open, the item with its icon, have/need, \
-missing as given, and the cost or source: sell_total from get_prices for Trading Post rows, the first vendor or \
-source from item_sources for the others, and the discipline, Mystic Forge or vendor for crafting. Keep the order of \
-the steps within a section, and keep done steps in place so progress shows. Every step gets its own row. Don't group \
-or estimate rows, and don't refer to tool results: the player only sees your answer.
-4. Then give the Trading Post total from get_prices totals: buying instantly costs the sell total, buy orders \
-cost the buy total. Then the wallet currencies needed, from item_sources. Vendor total_cost is for the whole \
-quantity, not each.
+3. Show the plan as one checklist table the player follows from top to bottom, with every step in the given order. \
+Columns: the step number, ✅ for done or ⬜ for open, the item with its icon, have/need, missing as given, and how: \
+"Buy on the Trading Post" with sell_total from get_prices, the first vendor or source with its total_cost from \
+item_sources, or the discipline, Mystic Forge or vendor to make it with. Keep done steps in place so progress shows. \
+Don't group, reorder or estimate rows.
+4. Then a totals table: the Trading Post cost from get_prices totals (buying instantly costs the sell total, buy \
+orders cost the buy total), then each wallet currency needed from item_sources with need and have. Vendor total_cost \
+is for the whole quantity, not each.
+5. Add nothing else after the tables, no comments on the rows. Don't refer to tool results: the player only sees \
+your answer.
 
 When the player comes back or asks about progress, run these steps again. If an earlier plan is in the chat, say \
 what changed since then.
