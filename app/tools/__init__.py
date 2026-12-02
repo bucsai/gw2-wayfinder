@@ -29,8 +29,8 @@ class Deps:
 TOOLS: list[Tool[Deps]] = []
 
 
-def tool(*permissions: str):
-    """Register a tool. It is hidden when the key lacks any of the given permissions."""
+def tool(*permissions: str, into: list[Tool[Deps]] = TOOLS):
+    """Register a tool in into, the agent's tools by default. It is hidden when the key lacks any of the permissions."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -50,7 +50,7 @@ def tool(*permissions: str):
         async def prepare(ctx: RunContext[Deps], tool_def):
             return tool_def if set(permissions) <= ctx.deps.session.permissions else None
 
-        TOOLS.append(Tool(wrapper, takes_ctx=True, prepare=prepare))
+        into.append(Tool(wrapper, takes_ctx=True, prepare=prepare))
         return func
 
     return decorator

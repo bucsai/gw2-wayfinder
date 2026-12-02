@@ -149,11 +149,10 @@ async def wallet(ctx: RunContext[Deps]) -> dict:
     }
 
 
-@tool("account", "inventories")
-async def find_in_account(ctx: RunContext[Deps], name_contains: str = "", item_ids: list[int] | None = None) -> dict:
-    """Find items the player owns in the bank, material storage, shared inventory and character bags.
+async def owned_items(ctx: RunContext[Deps]) -> Counter[tuple[int, str]]:
+    """Item counts by (item id, location) over the bank, material storage, shared inventory and character bags.
 
-    Match by part of the item name, by item ids, or both. total_per_item adds up the counts over all locations.
+    Needs the inventories permission. Character bags are included with the characters permission.
     """
     counts: Counter = Counter()
 
@@ -170,7 +169,16 @@ async def find_in_account(ctx: RunContext[Deps], name_contains: str = "", item_i
         for c in await _get(ctx, "/characters", {"ids": "all"}):
             for bag in c.get("bags") or []:
                 add((bag or {}).get("inventory"), pseudo.alias(c["name"], "character"))
+    return counts
 
+
+@tool("account", "inventories")
+async def find_in_account(ctx: RunContext[Deps], name_contains: str = "", item_ids: list[int] | None = None) -> dict:
+    """Find items the player owns in the bank, material storage, shared inventory and character bags.
+
+    Match by part of the item name, by item ids, or both. total_per_item adds up the counts over all locations.
+    """
+    counts = await owned_items(ctx)
     names = await item_names(ctx.deps.gw2, {id_ for id_, _ in counts})
     needle = name_contains.strip().lower()
     matches = [
