@@ -17,7 +17,7 @@ log = logging.getLogger("wayfinder")
 STATIC_TTL = 7 * 24 * 3600
 PRICE_TTL = 300
 WIKI_FETCHES_PER_RUN = 3
-WIKI_FETCHES_PER_SESSION = 20
+WIKI_FETCHES_PER_SESSION = 50
 WIKI_FETCHES_PER_BATCH_CALL = 10  # for tools that look up many items with batched wiki queries
 
 
