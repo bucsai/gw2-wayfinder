@@ -138,9 +138,9 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
     return plan
 
 
-def in_order(plan: Plan, item_id: int) -> dict[int, int]:
-    """Step ids with their level in the recipe tree, in order: each part is finished before what it goes into, one
-    part of the item after another. An ingredient used in several parts is listed under the first one.
+def tree_order(plan: Plan, item_id: int) -> dict[int, int]:
+    """Step ids with their level in the recipe tree, each item before its ingredients. An ingredient used in several
+    parts is listed under the first one.
     """
     order: dict[int, int] = {}
     seen: set[int] = set()
@@ -149,11 +149,11 @@ def in_order(plan: Plan, item_id: int) -> dict[int, int]:
         if id_ in seen or id_ not in plan.steps:
             return
         seen.add(id_)
+        order[id_] = level
         recipe = plan.steps[id_].recipe
         for x in recipe["ingredients"] if recipe else []:
             if x["type"] == "Item":
                 visit(x["id"], level + 1)
-        order[id_] = level
 
     visit(item_id, 0)
     return order
@@ -167,8 +167,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     """Plan what the player still needs to make an item, usually a legendary, as a checklist worked out from the
     account. Call it again to check progress.
 
-    item_id is the item's id. Steps are numbered in the order to do them, done steps included, each with have, need
-    and missing. Each part is finished before the part that uses it, and is indented one level more.
+    item_id is the item's id. Steps are a tree: the item first, then each part followed by its ingredients, done
+    steps included, each with have, need and missing. indent is the markdown list indent for the step's level.
     to_buy and to_get map item ids to the missing counts, ready to pass as quantities to get_prices and item_sources.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -191,9 +191,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
         "get": "Get, see item_sources",
     }
     rows, missing = [], {"buy": {}, "get": {}}
-    for n, (id_, level) in enumerate(in_order(plan, item_id).items(), 1):
+    for id_, level in tree_order(plan, item_id).items():
         s = plan.steps[id_]
-        row: dict[str, Any] = {"step": n, "indent": "&emsp;" * level, "done": s.have >= s.need}
+        row: dict[str, Any] = {"indent": "  " * level, "done": s.have >= s.need}
         row |= {"item": names.get(id_, id_), "id": id_}
         row |= {"have": s.have, "need": s.need, "missing": max(0, s.need - s.have)}
         if s.action:
@@ -228,15 +228,21 @@ To plan a legendary or check progress on one:
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
-3. Show the plan as one checklist table the player follows from top to bottom, with every step in the given order. \
-Columns: the step number, ✅ for done or ⬜ for open, the item (its indent exactly as given, then its icon and \
-name), have/need, missing as given, and how: "Buy on the Trading Post" with sell_total from get_prices, the first \
-vendor or source with its total_cost from item_sources, or the discipline, Mystic Forge or vendor to make it with. \
-Keep done steps in place so progress shows. Don't group, reorder or estimate rows.
+3. Show the plan as one nested task list, one line per step in the given order, with nothing between the lines. \
+Each line is its indent exactly as given, then "- [x] " if done or "- [ ] " if not, then the item's icon and name, \
+have/need, and how: "Buy on the Trading Post" followed by the item's sell_total from get_prices, the first vendor or \
+source with its total_cost from item_sources, or the discipline, Mystic Forge or vendor to make it with. Every line \
+to buy or get shows its cost. For example:
+- [ ] ![](/icons/item/30689.png) Eternity · 0/1 · Mystic Forge
+  - [x] ![](/icons/item/30690.png) Twilight · 1/1 · Done
+  - [ ] ![](/icons/item/19675.png) Mystic Clover · 7/77 · Mystic Forge
+    - [ ] ![](/icons/item/19976.png) Mystic Coin · 20/77 · Buy on the Trading Post, 45g 12s
+Keep done steps in place so progress shows. Don't group, reorder or estimate lines, and don't use a table or code \
+block for the list.
 4. Then a totals table: the Trading Post cost from get_prices totals (buying instantly costs the sell total, buy \
 orders cost the buy total), then each wallet currency needed from item_sources with need and have. Vendor total_cost \
 is for the whole quantity, not each.
-5. Add nothing else after the tables, no comments on the rows. Don't refer to tool results: the player only sees \
+5. Add nothing else after the totals, no comments on the lines. Don't refer to tool results: the player only sees \
 your answer.
 
 When the player comes back or asks about progress, run these steps again. If an earlier plan is in the chat, say \
