@@ -47,7 +47,7 @@ The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for
 - Account: overview, characters, character gear and build, wallet, item search across storage, Trading Post orders, achievements, Wizard's Vault, weekly clears
 - Game data: items, Trading Post prices, recipes, achievements, specializations with their traits, skills, where to get an item (vendors, achievements, wiki hints)
 - Wiki: search and page reading
-- Legendary planner: loaded only when a chat needs it. It works out what is still needed for a legendary as a checklist, from the recipe tree, Mystic Forge recipes on the wiki and what the account owns. Asking again later shows the progress.
+- Legendary planner: loaded only when a chat needs it. It works out what is still needed for a legendary, from the recipe tree, Mystic Forge recipes on the wiki and what the account owns, and what it costs on the Trading Post and at vendors. The plan shows as a tree with totals and progress, and each step has an Ask button. Asking again later shows the progress.
 
 Tools that need a permission the key lacks are hidden from the agent. A few more details:
 

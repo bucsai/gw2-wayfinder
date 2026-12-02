@@ -17,7 +17,15 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter
 from app import agent, config, icons
 from app.cache import Cache
 from app.gw2 import GW2Client, GW2Error
-from app.sessions import Session, SessionStore, load_session, new_chat_id, transcript
+from app.sessions import (
+    Session,
+    SessionStore,
+    load_session,
+    new_chat_id,
+    plans_in,
+    restore_plan,
+    transcript,
+)
 from app.tools import Deps
 from app.tools.sources import build_rewards_index
 from app.transcripts import Record, Transcripts
@@ -193,15 +201,17 @@ async def open_chat(request: Request, body: OpenChatRequest, x_gw2_key: str = He
     if not turns:
         raise HTTPException(404, "Chat not found.")
     session.chat_id, session.history, session.kept = body.chat_id, [], {}
-    for t in turns:
-        if t.messages:
-            session.kept[len(session.history)] = t.id
-            session.history += ModelMessagesTypeAdapter.validate_json(t.messages)
     restore = session.pseudo.restore
     messages = []
     for t in turns:
-        messages.append({"role": "user", "text": restore(t.message)})
-        messages.append({"role": "assistant", "text": restore(t.answer), "transcript": t.id, "rating": t.rating})
+        answer: dict = {"role": "assistant", "text": restore(t.answer), "transcript": t.id, "rating": t.rating}
+        if t.messages:
+            session.kept[len(session.history)] = t.id
+            run = ModelMessagesTypeAdapter.validate_json(t.messages)
+            session.history += run
+            if plans := plans_in(run):
+                answer["plans"] = [restore_plan(session, p) for p in plans]
+        messages += [{"role": "user", "text": restore(t.message)}, answer]
     return {"messages": messages}
 
 
@@ -228,6 +238,8 @@ async def _stream(deps: Deps, message: str, sessions: SessionStore, transcripts:
             if kind == "tool":
                 record.tools.append(value)
                 yield _event(tool=value)
+            elif kind == "plan":
+                yield _event(plan=restore_plan(session, value))
             elif kind == "result":
                 usage = value.usage
                 record.input_tokens, record.output_tokens = usage.input_tokens, usage.output_tokens

@@ -4,6 +4,7 @@ from typing import Any
 from pydantic_ai import Agent, RunContext, UsageLimits
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
+    FunctionToolResultEvent,
     PartDeltaEvent,
     PartStartEvent,
     TextPart,
@@ -13,6 +14,7 @@ from pydantic_ai.models.anthropic import AnthropicModelSettings
 from pydantic_ai.run import AgentRunResultEvent
 
 from app import config
+from app.sessions import plan_of
 from app.tools import TOOLS, Deps
 from app.tools.legendary import capability as legendary_planner
 
@@ -63,9 +65,10 @@ def missing_permissions(ctx: RunContext[Deps]) -> str:
 
 
 async def run(deps: Deps, message: str) -> AsyncIterator[tuple[str, Any]]:
-    """Run the agent and yield ("text", chunk), ("tool", name) and finally ("result", AgentRunResult) events.
+    """Run the agent and yield ("text", chunk), ("tool", name), ("plan", data) and finally ("result", AgentRunResult)
+    events. plan is a legendary plan for the page, from plan_legendary.
 
-    Text is still pseudonymized.
+    Text and plans are still pseudonymized.
     """
     session = deps.session
     prompt = session.pseudo.scrub(message)
@@ -83,6 +86,8 @@ async def run(deps: Deps, message: str) -> AsyncIterator[tuple[str, Any]]:
                 yield "text", event.delta.content_delta
             elif isinstance(event, FunctionToolCallEvent):
                 yield "tool", event.part.tool_name
+            elif isinstance(event, FunctionToolResultEvent) and (plan := plan_of(event.part)):
+                yield "plan", plan
             elif isinstance(event, AgentRunResultEvent):
                 session.history = event.result.all_messages()
                 yield "result", event.result

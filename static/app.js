@@ -1,4 +1,4 @@
-// The chat page. Key and session storage is in storage.js, answer rendering in answer.js.
+// The chat page. Key and session storage is in storage.js, answer rendering in answer.js, legendary plans in plan.js.
 const $ = (id) => document.getElementById(id);
 let apiKey = null;
 let sessionId = null;
@@ -39,10 +39,11 @@ async function resumeSession(key, id) {
 // Also called by the Chats menu in menus.js.
 function showMessages(messages) {
   $("messages").replaceChildren();
-  for (const { role, text, transcript, rating } of messages) {
+  for (const { role, text, transcript, rating, plans } of messages) {
     if (role === "user") addMessage("user").textContent = text;
     else {
       const reply = addMessage("assistant");
+      for (const plan of plans ?? []) addPlan(reply, plan);
       render(reply, text);
       if (transcript) reply.after(ratingButtons(transcript, rating));
     }
@@ -74,6 +75,17 @@ function addMessage(cls) {
 
 function render(reply, markdown) {
   renderAnswer(reply.querySelector(".answer"), markdown);
+}
+
+function addPlan(reply, plan) {
+  reply.querySelector(".answer").before(planWidget(plan));
+}
+
+// Sends a question, such as one from a plan step's Ask button.
+function askAbout(message) {
+  if (answering()) return;
+  $("message").value = message;
+  $("chat-form").requestSubmit();
 }
 
 function setStatus(text) {
@@ -117,6 +129,8 @@ async function send(message) {
         markdown += event.text;
         render(reply, markdown);
         setStatus("");
+      } else if (event.plan) {
+        addPlan(reply, event.plan);
       } else if (event.tool) {
         setStatus(`Looking up ${event.tool.replaceAll("_", " ")}…`);
       } else if (event.error) {

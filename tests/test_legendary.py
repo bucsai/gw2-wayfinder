@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 import respx
+from pydantic_ai import ToolReturn
 
 from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
@@ -107,7 +108,6 @@ async def test_expand_takes_owned_items_from_one_pool(gw2):
         5: ("buy", 4, 10),
         6: ("get", 0, 3),  # the forge recipe that uses Shards is skipped
     }
-    assert plan.currencies == {2: 100}
     assert 4 not in wiki.forge_asked and 6 in wiki.forge_asked  # bought parts need no forge recipe
 
 
@@ -145,35 +145,54 @@ async def test_expand_uses_vendor_offers_paid_with_items_for_gifts(gw2, rarity):
 
 
 @respx.mock
-async def test_plan_legendary_lists_steps_and_missing_counts(gw2):
+async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     account = {
         "/account/bank": [{"id": 5, "count": 4}, None],
         "/account/materials": [{"id": 4, "count": 1}],
         "/account/inventory": [],
         "/account/legendaryarmory": [{"id": 9, "count": 1}],
-        "/currencies": {2: {"id": 2, "name": "Karma"}},
+        "/account/wallet": [{"id": 2, "value": 40}],
+        "/currencies": {1: {"id": 1, "name": "Coin"}, 2: {"id": 2, "name": "Karma"}},
     }
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
-    result = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories", "unlocks"}), 1)
+    offers = {6: [{"vendors": ["Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]}]}
+    ctx = ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "unlocks", "wallet"})
+    returned = await plan_legendary(ctx, 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    plan = returned.metadata["plan"]
 
     assert [s["item"] for s in result["steps"]] == ["Legend", "Gift", "Ingot", "Shard", "Precursor", "Ore"]
     assert result["steps"][2] == {
-        "indent": "    ", "done": False, "item": "Ingot", "id": 5,
-        "have": 4, "need": 10, "missing": 6, "do": "Buy on the Trading Post",
+        "level": 2, "item": "Ingot", "id": 5, "have": 4, "need": 10, "missing": 6, "how": "Trading Post", "cost": "6s",
     }  # fmt: skip
-    assert result["steps"][1]["do"] == "Craft (Weaponsmith 400)"
-    assert result["to_buy"] == {5: 6, 4: 1, 3: 1}
-    assert result["to_get"] == {6: 3}
-    assert result["currencies_for_recipes"] == [{"currency": "Karma", "need": 100}]
+    assert result["steps"][1]["how"] == "Craft: Weaponsmith 400"
+    assert result["steps"][1]["cost"] == "7s 50c, 100 Karma"  # 6 Ingots, 3 Shards from the vendor and the Karma
+    assert result["steps"][3]["how"] == "Vendor: Trader"
+    assert result["summary"] == {
+        "trading_post": "8s", "vendor": "1s 50c", "total": "9s 50c",
+        "currencies": [{"name": "Karma", "need": 100, "have": 40}],
+    }  # fmt: skip
     assert result["in_legendary_armory"] is False
     assert "notes" not in result
+
+    tree = plan["tree"]
+    assert (tree["name"], tree["done"], tree["cost"]) == ("Legend", False, {1: 950, 2: 100})
+    assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
+    assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
+    assert plan["summary"] == {
+        "trading_post": 800, "vendor": 150, "total": 950,
+        "currencies": [{"id": 2, "name": "Karma", "need": 100, "have": 40}],
+    }  # fmt: skip
 
 
 @respx.mock
 async def test_plan_legendary_without_inventories_says_so(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
-    result = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
-    assert result["to_buy"][5] == 10
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert result["steps"][2]["missing"] == 10
     assert "inventories" in result["notes"][0]
 
 

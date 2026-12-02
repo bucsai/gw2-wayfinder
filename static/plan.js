@@ -1,0 +1,138 @@
+// The legendary plan widget, drawn from the data of the plan_legendary tool: totals, progress and the steps as a
+// tree. Each open step has a button that asks Wayfinder how to do it. Coins come from answer.js, ask from app.js.
+
+function planWidget(plan) {
+  const { tree, summary } = plan;
+  const currencyNames = Object.fromEntries(summary.currencies.map((c) => [c.id, c.name]));
+  const section = element("section", "plan");
+  section.setAttribute("aria-label", `Plan for ${tree.name}`);
+
+  const title = element("h3");
+  title.append(icon("item", tree.id, ""), " ", tree.name);
+  section.append(title);
+  if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
+
+  const totals = element("dl", "plan-totals");
+  const total = (name, ...value) => totals.append(element("dt", "", name), withContent(element("dd"), ...value));
+  total("Trading Post", gold(summary.trading_post));
+  total("Vendors", gold(summary.vendor));
+  total("Total gold", gold(summary.total));
+  for (const c of summary.currencies) {
+    const need = amount(c.need, c.id, c.name);
+    total(c.name, ...(c.have === undefined ? [need] : [`${c.have.toLocaleString()} / `, need]));
+  }
+  section.append(totals);
+
+  const steps = flatten(tree);
+  const done = steps.filter((step) => step.done).length;
+  const progress = document.createElement("progress");
+  progress.max = steps.length;
+  progress.value = done;
+  progress.setAttribute("aria-label", "Steps done");
+  section.append(withContent(element("div", "plan-progress"), progress, `${done} of ${steps.length} steps done`));
+
+  const toggles = [];
+  const controls = element("div", "plan-controls");
+  for (const [label, open] of [["Expand all", true], ["Collapse all", false]]) {
+    const button = element("button", "link", label);
+    button.type = "button";
+    button.addEventListener("click", () => toggles.forEach((set) => set(open)));
+    controls.append(button);
+  }
+  section.append(controls);
+
+  const step = (node) => {
+    const li = document.createElement("li");
+    const line = element("div", node.done ? "step done" : "step");
+    li.append(line);
+    if (node.parts.length) {
+      const list = element("ul");
+      list.append(...node.parts.map(step));
+      const toggle = element("button", "toggle");
+      toggle.type = "button";
+      toggle.setAttribute("aria-label", `Show or hide the parts of ${node.name}`);
+      const set = (open) => {
+        list.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+      };
+      set(!node.done);
+      toggle.addEventListener("click", () => set(list.hidden));
+      toggles.push(set);
+      line.append(toggle);
+      li.append(list);
+    } else {
+      line.append(element("span", "toggle"));
+    }
+    const mark = element("span", "mark", node.done ? "✓" : "");
+    mark.title = node.done ? "Done" : "To do";
+    const name = element("span", "name");
+    const label = element("span", "with-icon");
+    label.append(icon("item", node.id, ""), " ", node.name);
+    name.append(label);
+    if (node.how && !node.done) name.append(element("span", "how", node.how));
+    line.append(mark, element("span", "count", `${node.have}/${node.need}`), name, cost(node.cost, currencyNames));
+    if (!node.done) {
+      const ask = element("button", "ask", "Ask");
+      ask.type = "button";
+      ask.title = `Ask how to do this step`;
+      const verb = node.parts.length ? "make" : "get";
+      ask.addEventListener("click", () => askAbout(`How do I ${verb} ${node.need - node.have} ${node.name} for ${tree.name}?`));
+      line.append(ask);
+    }
+    return li;
+  };
+  section.append(withContent(element("ul", "plan-tree"), step(tree)));
+
+  for (const note of plan.notes ?? []) section.append(element("p", "note", note));
+  return section;
+}
+
+function flatten(node) {
+  return [node, ...node.parts.flatMap(flatten)];
+}
+
+function element(tag, className = "", text = "") {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text) el.textContent = text;
+  return el;
+}
+
+function withContent(el, ...content) {
+  el.append(...content);
+  return el;
+}
+
+function icon(kind, id, alt) {
+  const img = element("img", "icon");
+  img.src = `/icons/${kind}/${id}.png`;
+  img.alt = alt;
+  img.loading = "lazy";
+  img.addEventListener("error", () => img.remove());
+  return img;
+}
+
+// An amount of copper as coins, such as 12g 48s 30c.
+function gold(copper) {
+  const units = [["g", Math.floor(copper / 10000)], ["s", Math.floor(copper / 100) % 100], ["c", copper % 100]]
+    .filter(([, value]) => value);
+  return coinsElement((units.length ? units : [["c", 0]]).map(([unit, value]) => [unit, String(value)]));
+}
+
+// An amount of a wallet currency with its icon after it, colored as in the game.
+function amount(count, id, name) {
+  const span = element("span", "with-icon");
+  span.dataset.currency = id;
+  span.append(`${count.toLocaleString()} `, icon("currency", id, name ?? ""));
+  return span;
+}
+
+// A step's cost by currency id: coins first, then other currencies.
+function cost(byCurrency, names) {
+  const span = element("span", "cost");
+  for (const [id, count] of Object.entries(byCurrency)) {
+    if (span.childNodes.length) span.append(" ");
+    span.append(id === "1" ? gold(count) : amount(count, id, names[id]));
+  }
+  return span;
+}

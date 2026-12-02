@@ -1,8 +1,10 @@
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
+from pydantic_ai import ToolReturn
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
@@ -10,7 +12,7 @@ from app import agent as agent_module
 from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.sessions import load_session, transcript
-from app.tools import Deps
+from app.tools import Deps, tool
 from app.wiki import WikiClient
 
 KEY = "ABCDEF01-2345-6789-ABCD-EF0123456789ABCDEF01-2345-6789-ABCD-EF0123456789"
@@ -128,3 +130,15 @@ async def test_legendary_planner_loads_on_demand(deps):
     assert "plan_legendary" in after and after_text  # the tool and its instructions arrive after loading
     # The framework's messages about the load are not shown as the player's.
     assert [t["text"] for t in transcript(deps.session, {})] == ["plan Twilight", "ok"]
+
+
+async def test_tool_metadata_for_the_page_is_pseudonymized(deps):
+    tools: list = []
+
+    @tool(into=tools)
+    async def planner(ctx) -> ToolReturn:
+        return ToolReturn({"for": "Zoe Lightfoot"}, metadata={"plan": "Zoe Lightfoot"})
+
+    result = await tools[0].function(SimpleNamespace(deps=deps))
+    assert "Character_A" in result.return_value and "Zoe" not in result.return_value
+    assert result.metadata == {"plan": "Character_A"}
