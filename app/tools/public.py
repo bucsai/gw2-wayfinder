@@ -180,7 +180,11 @@ async def get_skills(ctx: RunContext[Deps], ids: list[int]) -> dict:
 
 @tool()
 async def wiki_search(ctx: RunContext[Deps], query: str) -> dict:
-    """Search the official GW2 Wiki. Returns page titles with short snippets."""
+    """Search the official GW2 Wiki. Returns page titles with short snippets.
+
+    To find an item, skill or other thing by name, search for the name only, such as "Zap". Extra words such as
+    "guild wars 2", "exotic" or "legendary" rank other pages first. Misspelled names are corrected.
+    """
     return {"results": await ctx.deps.wiki.search(query, wiki_counter(ctx.deps))}
 
 

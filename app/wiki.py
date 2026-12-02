@@ -44,10 +44,24 @@ class WikiClient:
         self._in_flight: dict[str, asyncio.Future] = {}
 
     async def search(self, query: str, on_fetch: Callable[[], None] | None = None) -> list[dict]:
-        params = {"action": "query", "list": "search", "srsearch": query, "srlimit": "5", "srprop": "snippet"}
-        return await self._cached(
-            f"wiki:search:{query.strip().lower()}", lambda: self._parsed(params, _parse_search), on_fetch
-        )
+        """Return the top 5 pages as {title, snippet}.
+
+        A misspelled name, such as Wage of Stars, finds no page of that title. Then the wiki's suggested spelling is
+        searched instead, if it has one.
+        """
+
+        async def load():
+            data = await self._request(_search_params(query))
+            results = _parse_search(data)
+            suggestion = data.get("query", {}).get("searchinfo", {}).get("suggestion")
+            if not suggestion or any(r["title"].lower() == query.strip().lower() for r in results):
+                return results
+            if on_fetch:
+                on_fetch()
+            return _parse_search(await self._request(_search_params(suggestion))) or results
+
+        # search2: results from before suggestions were followed are not reused.
+        return await self._cached(f"wiki:search2:{query.strip().lower()}", load, on_fetch)
 
     async def page(self, title: str, on_fetch: Callable[[], None] | None = None) -> dict | None:
         """Return {title, ids, text} for a page, or None if it does not exist."""
@@ -279,6 +293,11 @@ def _plain(wikitext: str) -> str:
     text = re.sub(r"<br\s*/?>", " ", wikitext)
     text = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", text)
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", text)).strip()
+
+
+def _search_params(query: str) -> dict:
+    return {"action": "query", "list": "search", "srsearch": query, "srlimit": "5", "srprop": "snippet",
+            "srinfo": "suggestion"}  # fmt: skip
 
 
 def _parse_search(data: dict) -> list[dict]:

@@ -302,3 +302,33 @@ async def test_failed_query_is_not_cached_and_pauses(wiki, failed):
     wiki._paused_until = 0
     route.respond(200, json=ITEMS)
     assert 20797 in await wiki.items([20797])
+
+
+def search(titles, suggestion=None) -> dict:
+    query: dict = {"search": [{"title": t, "snippet": ""} for t in titles]}
+    if suggestion:
+        query["searchinfo"] = {"suggestion": suggestion}
+    return {"query": query}
+
+
+@respx.mock
+async def test_search_follows_the_suggested_spelling(wiki):
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=search(["Tyria (world)"], suggestion="wages of stars")),
+        httpx.Response(200, json=search(["Wages of Stars"])),
+    ]
+    calls = []
+    results = await wiki.search("Wage of Stars", on_fetch=lambda: calls.append(1))
+    assert [r["title"] for r in results] == ["Wages of Stars"]
+    assert route.calls.last.request.url.params["srsearch"] == "wages of stars"
+    assert len(calls) == 2
+    assert await wiki.search("wage of stars") == results
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_search_keeps_an_exact_title_match(wiki):
+    route = respx.get(API_URL).respond(200, json=search(["Zap", "Bolt"], suggestion="map"))
+    assert [r["title"] for r in await wiki.search("zap")] == ["Zap", "Bolt"]
+    assert route.call_count == 1
