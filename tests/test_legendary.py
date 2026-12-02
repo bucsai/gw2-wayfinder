@@ -37,7 +37,13 @@ FORGE = {
 
 
 def gw2_api(account: dict | None = None):
-    data: dict[str, Any] = {"/items": ITEMS, "/commerce/prices": PRICES, "/recipes": RECIPES, **(account or {})}
+    data: dict[str, Any] = {
+        "/items": ITEMS,
+        "/commerce/prices": PRICES,
+        "/recipes": RECIPES,
+        "/currencies": {23: {"id": 23, "name": "Spirit Shard"}},
+        **(account or {}),
+    }
 
     def handler(request: httpx.Request) -> httpx.Response:
         path, params = request.url.path.removeprefix("/v2"), request.url.params
@@ -55,9 +61,10 @@ def gw2_api(account: dict | None = None):
 
 
 class FakeWiki:
-    def __init__(self, forge=None, offers=None, items=None):
-        self.forge, self.offers, self.items_ = forge or {}, offers or {}, items or {}
+    def __init__(self, forge=None, offers=None, items=None, titles=None):
+        self.forge, self.offers, self.items_, self.titles = forge or {}, offers or {}, items or {}, titles or {}
         self.forge_asked: list[int] = []
+        self.titles_asked: set[str] = set()
 
     async def forge_recipes(self, ids, on_fetch=None):
         self.forge_asked += ids
@@ -68,6 +75,10 @@ class FakeWiki:
 
     async def items(self, ids, on_fetch=None):
         return {i: self.items_[i] for i in ids if i in self.items_}
+
+    async def item_ids(self, titles, on_fetch=None):
+        self.titles_asked |= set(titles)
+        return {t: self.titles[t] for t in titles if t in self.titles}
 
 
 @pytest.fixture
@@ -112,6 +123,28 @@ async def test_expand_crafts_tradable_parts_when_ingredients_are_owned(gw2):
 
 
 @respx.mock
+@pytest.mark.parametrize("rarity", ["Legendary", "Basic"])
+async def test_expand_uses_vendor_offers_paid_with_items_for_gifts(gw2, rarity):
+    shard = {**ITEMS[6], "type": "CraftingMaterial", "rarity": rarity}
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/items": {**ITEMS, 6: shard}}))
+    offers = {
+        6: [
+            {"vendors": ["Spirit"], "quantity": 1, "cost": [{"count": 5, "currency": "Spirit Shard"}]},
+            {"vendors": ["Trader"], "quantity": 3, "cost": [{"count": 2, "currency": "Dust"}]},
+        ]
+    }
+    wiki: Any = FakeWiki(FORGE, offers, titles={"Dust": 7, "Spirit Shard": 69910})
+    plan = await expand(gw2, wiki, 1, Counter(), None)
+    step = plan.steps[6]
+    if rarity == "Basic":  # a material, not a gift: the exchange would be a conversion
+        assert step.action == "get"
+        return
+    assert (step.action, step.recipe and step.recipe["source"]) == ("exchange", "Trader")
+    assert plan.steps[7].need == 2  # one exchange of 2 Dust gives the 3 Shards; the Precursor is bought
+    assert "Spirit Shard" not in wiki.titles_asked  # a wallet currency, though it also has an item page
+
+
+@respx.mock
 async def test_plan_legendary_lists_steps_and_missing_counts(gw2):
     account = {
         "/account/bank": [{"id": 5, "count": 4}, None],
@@ -125,7 +158,7 @@ async def test_plan_legendary_lists_steps_and_missing_counts(gw2):
 
     assert [s["item"] for s in result["steps"]] == ["Ingot", "Shard", "Precursor", "Ore", "Gift", "Legend"]
     assert result["steps"][0] == {
-        "done": False, "item": "Ingot", "id": 5, "have": 4, "need": 10, "do": "Buy on the Trading Post"
+        "done": False, "item": "Ingot", "id": 5, "have": 4, "need": 10, "missing": 6, "do": "Buy on the Trading Post"
     }  # fmt: skip
     assert result["steps"][4]["do"] == "Craft (Weaponsmith 400)"
     assert result["to_buy"] == {5: 6, 4: 1, 3: 1}

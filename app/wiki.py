@@ -75,6 +75,15 @@ class WikiClient:
 
         return await self._per_id("item", ids, load)
 
+    async def item_ids(self, titles, on_fetch: Callable[[], None] | None = None) -> dict[str, int]:
+        """Return {title: id} for item pages by title, such as the item names in vendor costs."""
+
+        async def load(batch):
+            results = await self._ask(f"[[{_any(batch)}]][[Has context::Item]]|?Has game id", on_fetch)
+            return {r["fulltext"]: r["printouts"]["Has game id"][0] for r in results if r["printouts"]["Has game id"]}
+
+        return await self._per_id("item_id", titles, load)
+
     async def forge_recipes(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, list[dict]]:
         """Return {id: [{output, ingredients: [{id, count}]}]} for items made in the Mystic Forge.
 

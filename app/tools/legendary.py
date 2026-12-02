@@ -29,13 +29,14 @@ from app.tools.account import owned_items
 from app.wiki import WikiClient, WikiUnavailable
 
 MAX_DEPTH = 10
+GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 
 
 @dataclass
 class Step:
     depth: int
-    action: str = ""  # craft, forge, buy or get
-    recipe: dict | None = None  # {craft, output, ingredients: [{type, id, count}]}
+    action: str = ""  # craft, forge, exchange, buy or get
+    recipe: dict | None = None  # {action, source, output, ingredients: [{type, id, count}]}
     need: int = 0
     have: int = 0  # taken from the pool for this step
 
@@ -47,27 +48,51 @@ class Plan:
     wiki_incomplete: bool = False
 
 
-async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], forge_ids: list[int], plan: Plan, on_fetch):
-    """The first usable recipe per item: from the API, else the first Mystic Forge recipe on the wiki for forge_ids."""
+def _is_gift(item: dict) -> bool:
+    """Gifts and similar legendary parts, such as Gift of Reality. Materials such as Chromatic Sap are Basic."""
+    return item.get("type") == "CraftingMaterial" and item.get("rarity") in GIFT_RARITIES
+
+
+async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: list[int], plan: Plan, on_fetch):
+    """The first usable recipe per item: from the API, else for wiki_ids the first Mystic Forge recipe on the wiki,
+    else for gifts the first vendor offer paid only with items, which works like a recipe.
+    """
     recipes = {}
     for i, found in (await find_recipes(gw2, ids)).items():
         r = found[0]
         recipes[i] = {
-            "craft": " or ".join(r["disciplines"]) + f" {r['min_rating']}",
+            "action": "craft",
+            "source": " or ".join(r["disciplines"]) + f" {r['min_rating']}",
             "output": r["output_item_count"],
             "ingredients": [x for x in r["ingredients"] if x["type"] in ("Item", "Currency")],
         }
+
+    def add(i: int, action: str, source: str, output: int, ingredients: list[dict]) -> None:
+        # Skip recipes that use their own output, such as 1 Obsidian Shard and more into 3.
+        if i not in recipes and all(x["id"] != i for x in ingredients):
+            ingredients = [{"type": "Item", **x} for x in ingredients]
+            recipes[i] = {"action": action, "source": source, "output": output, "ingredients": ingredients}
+
     try:
-        forge = await wiki.forge_recipes([i for i in forge_ids if i not in recipes], on_fetch)
+        for i, found in (await wiki.forge_recipes([i for i in wiki_ids if i not in recipes], on_fetch)).items():
+            for r in found:
+                add(i, "forge", "Mystic Forge", r["output"], r["ingredients"])
+        # Vendor exchanges count only for gifts. For other items they convert between materials that are farmed.
+        items = await gw2.get_many("/items", wiki_ids, STATIC_TTL)
+        gifts = [i for i in wiki_ids if i not in recipes and _is_gift(items.get(i, {}))]
+        offers = await wiki.vendor_offers(gifts, on_fetch)
+        currencies = await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
+        in_wallet = {c["name"] for c in currencies.values()}  # some, such as Spirit Shard, also have an item page
+        names = {c["currency"] for found in offers.values() for o in found for c in o["cost"]} - in_wallet
+        item_ids = await wiki.item_ids(names, on_fetch)
     except WikiLimitReached, WikiUnavailable:
         plan.wiki_incomplete = True
-        forge = {}
-    for i, found in forge.items():
-        # Skip recipes that use their own output, such as 1 Obsidian Shard and more into 3.
-        usable = [r for r in found if all(x["id"] != i for x in r["ingredients"])]
-        if usable:
-            ingredients = [{"type": "Item", **x} for x in usable[0]["ingredients"]]
-            recipes[i] = {"craft": "Mystic Forge", "output": usable[0]["output"], "ingredients": ingredients}
+        return recipes
+    for i, found in offers.items():
+        for o in found:
+            if all(c["currency"] in item_ids for c in o["cost"]):
+                ingredients = [{"id": item_ids[c["currency"]], "count": c["count"]} for c in o["cost"]]
+                add(i, "exchange", o["vendors"][0], o["quantity"], ingredients)
     return recipes
 
 
@@ -83,9 +108,9 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
         ids = list(level)
         prices = await gw2.get_many("/commerce/prices", ids, PRICE_TTL)
         buyable = {i for i, p in prices.items() if p["sells"]["quantity"]}
-        # Bought parts don't need their Mystic Forge recipe, which keeps wiki requests down.
-        forge_ids = [i for i in ids if i == item_id or i not in buyable]
-        recipes = await _recipes(gw2, wiki, ids, forge_ids, plan, on_fetch)
+        # Bought parts don't need a recipe from the wiki, which keeps wiki requests down.
+        wiki_ids = [i for i in ids if i == item_id or i not in buyable]
+        recipes = await _recipes(gw2, wiki, ids, wiki_ids, plan, on_fetch)
         below: Counter[int] = Counter()
         for id_, need in level.items():
             step = plan.steps.setdefault(id_, Step(depth))
@@ -101,7 +126,7 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
                 recipe = recipes.get(id_)
                 owns_ingredient = recipe and any(pool[x["id"]] for x in recipe["ingredients"] if x["type"] == "Item")
                 if recipe and depth < MAX_DEPTH and (id_ == item_id or id_ not in buyable or owns_ingredient):
-                    step.action, step.recipe = ("forge" if recipe["craft"] == "Mystic Forge" else "craft"), recipe
+                    step.action, step.recipe = recipe["action"], recipe
                 else:
                     step.action = "buy" if id_ in buyable else "get"
             if step.recipe:
@@ -123,7 +148,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     """Plan what the player still needs to make an item, usually a legendary, as a checklist worked out from the
     account. Call it again to check progress.
 
-    item_id is the item's id. Steps are in the order to do them, done steps included, each with have and need.
+    item_id is the item's id. Steps are in the order to do them, done steps included, each with have, need and
+    missing.
     to_buy and to_get map item ids to the missing counts, ready to pass as quantities to get_prices and item_sources.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -138,17 +164,22 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     plan = await expand(gw2, wiki, item_id, pool, wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL))
 
     names = await item_names(gw2, plan.steps)
-    do = {"forge": "Combine in the Mystic Forge", "buy": "Buy on the Trading Post", "get": "Get, see item_sources"}
+    do = {
+        "craft": "Craft ({})",
+        "forge": "Combine in the Mystic Forge",
+        "exchange": "Exchange the ingredients at a vendor ({})",
+        "buy": "Buy on the Trading Post",
+        "get": "Get, see item_sources",
+    }
+    made = ("craft", "forge", "exchange")
     rows, missing = [], {"buy": {}, "get": {}}
-    for id_, s in sorted(plan.steps.items(), key=lambda kv: (-kv[1].depth, kv[1].action in ("craft", "forge"))):
+    for id_, s in sorted(plan.steps.items(), key=lambda kv: (-kv[1].depth, kv[1].action in made)):
         row: dict[str, Any] = {"done": s.have >= s.need, "item": names.get(id_, id_), "id": id_}
-        row |= {"have": s.have, "need": s.need}
-        if s.recipe and s.action == "craft":
-            row["do"] = f"Craft ({s.recipe['craft']})"
-        elif s.action:
-            row["do"] = do[s.action]
-        if s.action in missing and s.need > s.have:
-            missing[s.action][id_] = s.need - s.have
+        row |= {"have": s.have, "need": s.need, "missing": max(0, s.need - s.have)}
+        if s.action:
+            row["do"] = do[s.action].format(s.recipe["source"] if s.recipe else "")
+        if s.action in missing and row["missing"]:
+            missing[s.action][id_] = row["missing"]
         rows.append(row)
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
@@ -165,7 +196,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict:
     if "inventories" not in permissions:
         notes.append("The API key lacks the inventories permission, so owned items are not counted.")
     if plan.wiki_incomplete:
-        notes.append("Some Mystic Forge recipes could not be read from the wiki. Asking again later fills them in.")
+        notes.append("Some recipes could not be read from the wiki. Asking again later fills them in.")
     if notes:
         result["notes"] = notes
     return result
@@ -177,9 +208,10 @@ To plan a legendary or check progress on one:
 1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
 2. Then, in one step, call get_prices with the ids and quantities from to_buy, and item_sources with the ids and \
 quantities from to_get. Skip a call when its map is empty.
-3. Show the plan as a markdown task list in the order of the steps: - [x] for done, - [ ] for open. Write have/need \
-on each line, with the price or where to get it. Collapse many done steps into one line, such as "- [x] 12 \
-materials done".
+3. Show the plan as a markdown task list in the order of the steps: - [x] for done, - [ ] for open. Give every open \
+step its own line with have/need, the missing count as given, and the price or where to get it. Don't group or \
+estimate open steps, and don't refer to tool results: the player only sees your answer. Collapse done steps into one \
+line, such as "- [x] 12 materials done".
 4. Then give the Trading Post total from get_prices totals: buying instantly costs the sell total, buy orders \
 cost the buy total. Then the wallet currencies needed, from item_sources. Vendor total_cost is for the whole \
 quantity, not each.

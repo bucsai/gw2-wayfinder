@@ -197,6 +197,17 @@ async def test_items_are_cached_per_id_with_misses(wiki):
 
 
 @respx.mock
+async def test_item_ids_by_title(wiki):
+    route = respx.get(API_URL).respond(
+        200, json=ask({"Seer Runestone": {"Has game id": [109666]}, "Spirit Shard": {"Has game id": []}})
+    )
+    assert await wiki.item_ids(["Seer Runestone", "Spirit Shard"]) == {"Seer Runestone": 109666}
+    assert route.calls.last.request.url.params["query"].startswith(
+        "[[Seer Runestone||Spirit Shard]][[Has context::Item]]"
+    )
+
+
+@respx.mock
 async def test_forge_recipes_skip_chance_and_unknown_ingredients(wiki):
     respx.get(API_URL).respond(
         200,
