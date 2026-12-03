@@ -11,7 +11,7 @@ from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import WikiLimitReached, wiki_counter
 from app.tools.account import account_achievements
-from app.tools.legendary import expand, plan_legendary
+from app.tools.legendary import CHANCE_NOTE, expand, plan_legendary
 from app.tools.sources import REWARDS_KEY, achievements_by_reward, build_rewards_index, item_sources
 
 # Legend (1) = Gift (2) + Precursor (3) + 2 Ore (4), in the Mystic Forge.
@@ -181,6 +181,24 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
     assert plan["totals"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+
+
+@respx.mock
+async def test_plan_chooses_the_forge_recipe_with_the_lowest_expected_cost(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
+    forge = {
+        1: [
+            {"output": 1, "ingredients": [{"id": 6, "count": 1}]},  # cheapest, but Shards can't be bought
+            {"output": 1, "ingredients": [{"id": 4, "count": 5}]},  # 5s per Legend
+            {"output": 0.5, "ingredients": [{"id": 4, "count": 1}, {"id": 5, "count": 1}]},  # 4s per Legend on average
+        ]
+    }
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(forge)), 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [(s["item"], s["need"]) for s in result["steps"]] == [("Legend", 1), ("Ore", 2), ("Ingot", 2)]
+    assert result["steps"][0]["how"] == "Mystic Forge, by chance"
+    assert CHANCE_NOTE in result["notes"]
 
 
 @respx.mock

@@ -146,10 +146,11 @@ def ask(results: dict, more: int | None = None) -> dict:
     return data
 
 
-def recipe(output_id, output, ingredients) -> dict:
+def recipe(output_id, output, ingredients, base=True) -> dict:
     return {
         "Has output game id": [output_id],
         "Has output quantity": [output],
+        "Can be queried for base ingredients": ["t" if base else "f"],
         "Has ingredient with id": [
             {"Has ingredient id": num(id_), "Has ingredient quantity": num(count)} for id_, count in ingredients
         ],
@@ -216,25 +217,25 @@ async def test_item_ids_by_title(wiki):
 
 
 @respx.mock
-async def test_forge_recipes_skip_chance_and_unknown_ingredients(wiki):
-    respx.get(API_URL).respond(
+async def test_forge_recipes_prefer_average_recipes_and_skip_unknown_ingredients(wiki):
+    route = respx.get(API_URL).respond(
         200,
         json=ask(
             {
-                "Mystic Clover#recipe2": recipe(19675, 10, [(19976, 10), (19721, 10)]),
-                "Mystic Clover#recipe1": recipe(19675, 1, [(19976, 1), (19721, 1)]),
-                "Mystic Clover#recipe3": recipe(19675, 0.31, [(19976, 1)]),
+                "Mystic Clover#recipe2": recipe(19675, 10, [(19976, 10), (19721, 10)], base=False),
+                "Mystic Clover#recipe1": recipe(19675, 1, [(19976, 1), (19721, 1)], base=False),
+                "Mystic Clover#recipe3": recipe(19675, 0.31, [(19976, 1), (19721, 1)]),
+                "Ancient Bone#recipe1": recipe(24358, 5, [(24341, 50)], base=False),
                 "Gift of Twilight#recipe1": recipe(19648, 1, [(19621, 1), (None, 100)]),
             }
         ),
     )
-    recipes = await wiki.forge_recipes([19675, 19648])
+    recipes = await wiki.forge_recipes([19675, 24358, 19648])
     assert recipes == {
-        19675: [
-            {"output": 1, "ingredients": [{"id": 19976, "count": 1}, {"id": 19721, "count": 1}]},
-            {"output": 10, "ingredients": [{"id": 19976, "count": 10}, {"id": 19721, "count": 10}]},
-        ]
+        19675: [{"output": 0.31, "ingredients": [{"id": 19976, "count": 1}, {"id": 19721, "count": 1}]}],
+        24358: [{"output": 5, "ingredients": [{"id": 24341, "count": 50}]}],  # flagged, but the only one
     }
+    assert "|?Can be queried for base ingredients" in route.calls.last.request.url.params["query"]
 
 
 @respx.mock

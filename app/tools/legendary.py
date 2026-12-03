@@ -34,6 +34,10 @@ MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 COIN = 1  # currency id of gold, silver and copper
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}"}
+CHANCE_NOTE = (
+    "Some Mystic Forge steps give their output only by chance, such as Mystic Clovers. Their ingredient counts and "
+    "costs are averages."
+)
 
 
 @dataclass
@@ -52,14 +56,19 @@ class Plan:
     wiki_incomplete: bool = False
 
 
+def _by_chance(recipe: dict | None) -> bool:
+    """Chance-based forge recipes have their average output, such as 0.31."""
+    return bool(recipe) and recipe["output"] != int(recipe["output"])
+
+
 def _is_gift(item: dict) -> bool:
     """Gifts and similar legendary parts, such as Gift of Reality. Materials such as Chromatic Sap are Basic."""
     return item.get("type") == "CraftingMaterial" and item.get("rarity") in GIFT_RARITIES
 
 
 async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: list[int], plan: Plan, on_fetch):
-    """The first usable recipe per item: from the API, else for wiki_ids the first Mystic Forge recipe on the wiki,
-    else for gifts the first vendor offer paid only with items, which works like a recipe.
+    """The first usable recipe per item: from the API, else for wiki_ids the Mystic Forge recipe on the wiki with the
+    lowest expected cost, else for gifts the first vendor offer paid only with items, which works like a recipe.
     """
     recipes = {}
     for i, found in (await find_recipes(gw2, ids)).items():
@@ -78,8 +87,19 @@ async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: l
             recipes[i] = {"action": action, "source": source, "output": output, "ingredients": ingredients}
 
     try:
-        for i, found in (await wiki.forge_recipes([i for i in wiki_ids if i not in recipes], on_fetch)).items():
-            for r in found:
+        forge = await wiki.forge_recipes([i for i in wiki_ids if i not in recipes], on_fetch)
+        choices = [x["id"] for found in forge.values() if len(found) > 1 for r in found for x in r["ingredients"]]
+        prices = await gw2.get_many("/commerce/prices", choices, PRICE_TTL)
+
+        def expected_cost(r: dict) -> tuple[int, float]:
+            """Trading Post cost per item made. Recipes with ingredients that can't be bought come last."""
+            sells = {x["id"]: prices.get(x["id"], {}).get("sells", {}) for x in r["ingredients"]}
+            unbuyable = sum(not s.get("quantity") for s in sells.values())
+            cost = sum(sells[x["id"]].get("unit_price", 0) * x["count"] for x in r["ingredients"])
+            return unbuyable, cost / r["output"]
+
+        for i, found in forge.items():
+            for r in sorted(found, key=expected_cost):
                 add(i, "forge", "Mystic Forge", r["output"], r["ingredients"])
         # Vendor exchanges count only for gifts. For other items they convert between materials that are farmed.
         items = await gw2.get_many("/items", wiki_ids, STATIC_TTL)
@@ -134,7 +154,8 @@ async def expand(gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[i
                 else:
                     step.action = "buy" if id_ in buyable else "get"
             if step.recipe:
-                crafts = math.ceil(missing / step.recipe["output"])
+                # Rounded first, so that 31 / 0.31 makes 100 combines, not 101.
+                crafts = math.ceil(round(missing / step.recipe["output"], 6))
                 for x in step.recipe["ingredients"]:
                     plan.uses[id_, x["type"], x["id"]] += x["count"] * crafts
                     if x["type"] == "Item":
@@ -230,7 +251,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
             cost[COIN] = prices[id_]["sells"]["unit_price"] * missing if id_ in prices else 0
             return cost, "Trading Post"
         if s.recipe:
-            return n["currencies"], HOW[s.action].format(s.recipe["source"])
+            how = HOW[s.action].format(s.recipe["source"])
+            return n["currencies"], f"{how}, by chance" if _by_chance(s.recipe) else how
         if id_ in achievement_ids:
             return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
         if id_ in offers:
@@ -286,6 +308,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         notes.append("The API key lacks the inventories permission, so owned items are not counted.")
     if "wallet" not in permissions:
         notes.append("The API key lacks the wallet permission, so the currencies you have are not shown.")
+    if any(_by_chance(s.recipe) and missing[i] for i, s in plan.steps.items()):
+        notes.append(CHANCE_NOTE)
     if plan.wiki_incomplete:
         notes.append("Some recipes or vendors could not be read from the wiki. Asking again later fills them in.")
     if notes:

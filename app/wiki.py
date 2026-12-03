@@ -104,16 +104,21 @@ class WikiClient:
     async def forge_recipes(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, list[dict]]:
         """Return {id: [{output, ingredients: [{id, count}]}]} for items made in the Mystic Forge.
 
-        Chance-based recipes (fractional output) and recipes with an ingredient of unknown id are left out.
+        For chance-based recipes output is the average, such as 0.31 for Mystic Clovers. The wiki shows those with a
+        fixed output, but flags them as unfit for base ingredient calculations and adds a hidden recipe with the
+        average. Flagged recipes are used only when an item has no other. Recipes with an ingredient of unknown id are
+        left out.
         """
 
         async def load(batch):
             results = await self._ask(
                 f"[[Has output game id::{_any(batch)}]][[Has recipe source::Mystic forge]]"
-                "|?Has output game id|?Has output quantity|?Has ingredient with id",
+                "|?Has output game id|?Has output quantity|?Has ingredient with id"
+                "|?Can be queried for base ingredients",
                 on_fetch,
             )
             found: dict[int, list] = {}
+            flagged: dict[int, list] = {}
             for r in sorted(results, key=lambda r: r["fulltext"]):
                 p = r["printouts"]
                 output = (p["Has output quantity"] or [1])[0]
@@ -124,11 +129,13 @@ class WikiClient:
                     }
                     for i in p["Has ingredient with id"]
                 ]
-                if output < 1 or output != int(output) or not ingredients or any(i["id"] is None for i in ingredients):
+                if output <= 0 or not ingredients or any(i["id"] is None for i in ingredients):
                     continue
+                recipe = {"output": int(output) if output == int(output) else output, "ingredients": ingredients}
+                usable = p.get("Can be queried for base ingredients") != ["f"]
                 for id_ in p["Has output game id"]:
-                    found.setdefault(id_, []).append({"output": int(output), "ingredients": ingredients})
-            return found
+                    (found if usable else flagged).setdefault(id_, []).append(recipe)
+            return flagged | found
 
         return await self._per_id("forge", ids, load)
 
