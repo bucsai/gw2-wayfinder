@@ -177,10 +177,18 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert "notes" not in result
 
     tree = plan["tree"]
-    assert (tree["name"], tree["done"], tree["cost"]) == ("Legend", False, {1: 950, 2: 100})
+    # Buy orders at half the price: 6 Ingots, the Precursor and 1 Ore cost 4s instead of 8s.
+    assert (tree["name"], tree["done"]) == ("Legend", False)
+    assert tree["cost"] == {"instant": {1: 950, 2: 100}, "order": {1: 550, 2: 100}}
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
-    assert plan["totals"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+    assert plan["totals"]["instant"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+    assert plan["totals"]["order"][0] == {"id": 1, "name": "Gold", "need": 550, "have": 0, "missing": 550}
+    assert plan["shopping"] == [
+        {"id": 5, "name": "Ingot", "have": 4, "need": 10, "count": 6, "instant": 100, "order": 50},
+        {"id": 3, "name": "Precursor", "have": 0, "need": 1, "count": 1, "instant": 100, "order": 50},
+        {"id": 4, "name": "Ore", "have": 1, "need": 2, "count": 1, "instant": 100, "order": 50},
+    ]
 
 
 @respx.mock
