@@ -61,8 +61,7 @@ class WikiClient:
                 on_fetch()
             return _parse_search(await self._request(_search_params(suggestion))) or results
 
-        # search2: results from before suggestions were followed are not reused.
-        return await self._cached(f"wiki:search2:{query.strip().lower()}", load, on_fetch)
+        return await self._cached(f"wiki:search:{query.strip().lower()}", load, on_fetch)
 
     async def page(self, title: str, on_fetch: Callable[[], None] | None = None) -> dict | None:
         """Return {title, ids, text} for a page, or None if it does not exist."""
@@ -89,8 +88,7 @@ class WikiClient:
                     found[id_] = {"title": r["fulltext"], "hint": hint, "description": description}
             return found
 
-        # item2: entries from before the description was kept apart are not reused.
-        return await self._per_id("item2", ids, load)
+        return await self._per_id("item", ids, load)
 
     async def item_ids(self, titles, on_fetch: Callable[[], None] | None = None) -> dict[str, int]:
         """Return {title: id} for item pages by title, such as the item names in vendor costs."""
