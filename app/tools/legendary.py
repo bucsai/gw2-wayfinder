@@ -243,6 +243,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     except WikiLimitReached, WikiUnavailable:
         offers = {}
         plan.wiki_incomplete = True
+    # One offer per item for all its places, chosen for the whole count, so the wallet is not counted for each place.
+    vendor_offer = {i: rank_offers(found, missing[i], have, currency_ids)[0][0] for i, found in offers.items() if found}
 
     def unit_price(id_: int, mode: str) -> int:
         """The Trading Post price of one item. Without buy orders, a buy order costs as much as buying instantly."""
@@ -264,8 +266,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
             return n["currencies"].copy(), f"{how}, by chance" if _by_chance(s.recipe) else how
         if id_ in achievement_ids:
             return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
-        if id_ in offers:
-            offer, units = rank_offers(offers[id_], missing, have, currency_ids)[0]
+        if id_ in vendor_offer:
+            offer = vendor_offer[id_]
+            units = math.ceil(missing / offer["quantity"])
             return wallet_cost(offer, units, currency_ids), f"Vendor: {offer['vendors'][0]}"
         return cost, "Get"
 

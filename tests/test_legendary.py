@@ -240,6 +240,34 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
 
 
 @respx.mock
+async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
+    # The Precursor also takes 3 Shards. The Karma pays for the Shards of one place, but not for all 6.
+    precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 6, "count": 3}]}
+    account = {
+        "/recipes": {**RECIPES, 30: precursor},
+        "/account/bank": [{"id": 7, "count": 5}],
+        "/account/materials": [],
+        "/account/inventory": [],
+        "/account/wallet": [{"id": 1, "value": 1000}, {"id": 2, "value": 200}],
+        "/currencies": {1: {"id": 1, "name": "Coin"}, 2: {"id": 2, "name": "Karma"}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
+    offers = {
+        6: [
+            {"vendors": ["Karma Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Karma"}]},
+            {"vendors": ["Coin Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]},
+        ]
+    }
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "wallet"}), 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
+    assert returned.metadata["plan"]["shopping"]["vendors"] == [
+        {"id": 6, "name": "Shard", "have": 0, "need": 6, "count": 6, "vendor": "Coin Trader", "cost": {1: 300}},
+    ]
+
+
+@respx.mock
 async def test_plan_legendary_without_inventories_says_so(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
