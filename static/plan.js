@@ -1,54 +1,22 @@
 // The legendary plan widget, drawn from the data of the plan_legendary tool: totals, progress, and in two tabs the
-// steps as a tree and a shopping list. Trading Post costs follow a toggle between instant-buy and buy-order prices.
-// Each open step has a button that asks Wayfinder how to do it. Coins come from answer.js, ask from app.js.
+// steps as a tree and a shopping list. A toggle switches between the plans at instant-buy and buy-order prices,
+// which can differ in what is crafted and what is bought. Each open step has a button that asks Wayfinder how to do
+// it. Coins come from answer.js, ask from app.js.
 
 function planWidget(plan) {
-  const { tree, totals, shopping } = plan;
-  const currencyNames = Object.fromEntries(totals.instant.map((c) => [c.id, c.name]));
+  const { tree } = plan.instant;
+  const currencyNames = Object.fromEntries([...plan.instant.totals, ...plan.order.totals].map((c) => [c.id, c.name]));
   const section = element("section", "plan");
   section.setAttribute("aria-label", `Plan for ${tree.name}`);
-  let mode = "instant";
-  const repaints = []; // redraw what depends on the price mode
 
   const title = element("h3");
   title.append(icon("item", tree.id, ""), " ", tree.name);
   section.append(title);
   if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
 
-  // What the plan costs. With the wallet, also what the player has and what is still missing.
-  const table = element("table", "plan-totals");
-  const known = totals.instant.some((c) => c.have !== undefined);
-  const value = (c, count) => (c.id === 1 ? gold(count) : amount(count, c.id, c.name));
-  const have = (c) => Object.assign(c, { className: "have" });
-  if (known) table.createTHead().append(cell("tr", cell("td"), have(cell("th", "Have")), cell("th", "Need"), cell("th", "Missing")));
-  const body = table.createTBody();
-  repaints.push(() => body.replaceChildren(...totals[mode].map((c) => {
-    const row = cell("tr", cell("th", c.name));
-    if (known) row.append(have(cell("td", value(c, c.have))));
-    row.append(cell("td", value(c, c.need)));
-    if (known) {
-      const missing = c.missing ? cell("td", "−", value(c, c.missing)) : cell("td", "✓");
-      missing.className = c.missing ? "short" : "enough";
-      row.append(missing);
-    }
-    return row;
-  })));
-  section.append(withContent(element("div", "table"), table));
-
-  // The bar counts every step, so it moves often. The label also counts the parts the item is made from, which are
-  // the rows shown at first.
-  const steps = flatten(tree);
-  const done = steps.filter((step) => step.done).length;
-  const parts = tree.parts.length ? tree.parts : [tree];
-  const partsDone = parts.filter((part) => part.done).length;
-  const progress = document.createElement("progress");
-  progress.max = steps.length;
-  progress.value = done;
-  progress.setAttribute("aria-label", "Steps done");
-  section.append(withContent(element("div", "plan-progress"), progress,
-    `${partsDone} of ${parts.length} parts · ${done} of ${steps.length} steps done`));
-
   // Tabs on the left, the price toggle on the right. Only one tab shows at a time, to keep the widget small.
+  const totalsSlot = element("div", "table");
+  const progressSlot = element("div", "plan-progress");
   const stepsPanel = element("div", "plan-panel");
   const listPanel = element("div", "plan-panel");
   const tabs = element("div", "plan-tabs");
@@ -71,21 +39,65 @@ function planWidget(plan) {
   const prices = element("div", "plan-prices");
   prices.setAttribute("role", "group");
   prices.setAttribute("aria-label", "Trading Post prices");
-  const priceButtons = [["Instant buy", "instant"], ["Buy orders", "order"]].map(([label, value]) => {
+  const priceButtons = [["Instant buy", "instant"], ["Buy orders", "order"]].map(([label, mode]) => {
     const button = element("button", "", label);
     button.type = "button";
-    button.title = value === "instant" ? "Buy from the lowest sell listing" : "Place buy orders at the highest current one";
+    button.title = mode === "instant" ? "Buy from the lowest sell listing" : "Place buy orders at the highest current one";
     button.addEventListener("click", () => {
-      mode = value;
       priceButtons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
-      repaints.forEach((repaint) => repaint());
+      const view = plan[mode];
+      totalsSlot.replaceChildren(totalsTable(view.totals));
+      progressSlot.replaceChildren(...progressBar(view.tree));
+      stepsPanel.replaceChildren(...stepTree(view.tree, currencyNames));
+      listPanel.replaceChildren(shoppingList(view.shopping, currencyNames));
     });
     return button;
   });
   prices.append(...priceButtons);
-  section.append(withContent(element("div", "plan-bar"), tabs, prices));
-  section.append(stepsPanel, listPanel);
+  section.append(totalsSlot, progressSlot, withContent(element("div", "plan-bar"), tabs, prices), stepsPanel, listPanel);
+  priceButtons[0].click();
+  for (const note of plan.notes ?? []) section.append(element("p", "note", note));
+  return section;
+}
 
+// What the plan costs. With the wallet, also what the player has and what is still missing.
+function totalsTable(totals) {
+  const table = element("table", "plan-totals");
+  const known = totals.some((c) => c.have !== undefined);
+  const value = (c, count) => (c.id === 1 ? gold(count) : amount(count, c.id, c.name));
+  const have = (c) => Object.assign(c, { className: "have" });
+  if (known) table.createTHead().append(cell("tr", cell("td"), have(cell("th", "Have")), cell("th", "Need"), cell("th", "Missing")));
+  table.createTBody().append(...totals.map((c) => {
+    const row = cell("tr", cell("th", c.name));
+    if (known) row.append(have(cell("td", value(c, c.have))));
+    row.append(cell("td", value(c, c.need)));
+    if (known) {
+      const missing = c.missing ? cell("td", "−", value(c, c.missing)) : cell("td", "✓");
+      missing.className = c.missing ? "short" : "enough";
+      row.append(missing);
+    }
+    return row;
+  }));
+  return table;
+}
+
+// The bar counts every step, so it moves often. The label also counts the parts the item is made from, which are
+// the rows shown at first.
+function progressBar(tree) {
+  const steps = flatten(tree);
+  const done = steps.filter((step) => step.done).length;
+  const parts = tree.parts.length ? tree.parts : [tree];
+  const partsDone = parts.filter((part) => part.done).length;
+  const progress = document.createElement("progress");
+  progress.max = steps.length;
+  progress.value = done;
+  progress.setAttribute("aria-label", "Steps done");
+  return [progress, `${partsDone} of ${parts.length} parts · ${done} of ${steps.length} steps done`];
+}
+
+// The expand and collapse buttons and the tree. Only the first level is open at first, so the next steps show
+// without scrolling.
+function stepTree(tree, currencyNames) {
   const toggles = [];
   const controls = element("div", "plan-controls");
   for (const [label, open] of [["Expand all", true], ["Collapse all", false]]) {
@@ -94,9 +106,7 @@ function planWidget(plan) {
     button.addEventListener("click", () => toggles.forEach((set) => set(open)));
     controls.append(button);
   }
-  stepsPanel.append(controls);
 
-  // Only the first level is open at first, so the next steps show without scrolling.
   const step = (node, depth = 0) => {
     const li = document.createElement("li");
     const line = element("div", node.done ? "step done" : "step");
@@ -128,9 +138,7 @@ function planWidget(plan) {
     const details = element("span", "details");
     details.append(element("span", "count", `${node.have}/${node.need}`));
     if (node.how && !node.done) details.append(element("span", "how", node.how));
-    const costSlot = element("span", "slot");
-    details.append(costSlot);
-    repaints.push(() => costSlot.replaceChildren(...(Object.keys(node.cost[mode]).length ? [cost(node.cost[mode], currencyNames)] : [])));
+    if (Object.keys(node.cost).length) details.append(cost(node.cost, currencyNames));
     name.append(label, details);
     line.append(mark, name);
     if (!node.done) {
@@ -143,37 +151,29 @@ function planWidget(plan) {
     }
     return li;
   };
-  stepsPanel.append(withContent(element("ul", "plan-tree"), step(tree)));
+  return [controls, withContent(element("ul", "plan-tree"), step(tree))];
+}
 
-  // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
-  // Trading Post last, since its prices change. Items by name within each.
+// Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
+// Trading Post last, since its prices change. Items by name within each. The totals above give the sum.
+function shoppingList(shopping, currencyNames) {
   const byName = (a, b) => a.name.localeCompare(b.name);
   const tradingPost = [...shopping.trading_post].sort(byName);
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
-  if (tradingPost.length || vendors.length) {
-    const shop = element("table", "plan-totals plan-shopping");
-    shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
-    const rows = shop.createTBody();
-    const row = (item, from, itemCost) => {
-      const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
-        element("span", "count", `${item.have}/${item.need}`));
-      return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)));
-    };
-    // The totals above give the sum.
-    repaints.push(() => rows.replaceChildren(
-      ...vendors.map((item) => row(item, item.vendor, item.cost)),
-      ...tradingPost.map((item) => row(item, "Trading Post", { 1: item[mode] * item.count })),
-    ));
-    listPanel.append(withContent(element("div", "table"), shop));
-  } else {
-    listPanel.append(element("p", "note", "Nothing left to buy."));
-  }
-
-  priceButtons[0].click();
-  for (const note of plan.notes ?? []) section.append(element("p", "note", note));
-  return section;
+  if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
+  const shop = element("table", "plan-totals plan-shopping");
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
+  const row = (item, from, itemCost) => {
+    const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
+      element("span", "count", `${item.have}/${item.need}`));
+    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)));
+  };
+  shop.createTBody().append(
+    ...vendors.map((item) => row(item, item.vendor, item.cost)),
+    ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
+  );
+  return withContent(element("div", "table"), shop);
 }
-
 function cell(tag, ...content) {
   return withContent(element(tag), ...content);
 }
