@@ -169,7 +169,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
     offers = {6: [{"vendors": ["Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]}]}
     ctx = ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "unlocks", "wallet"})
-    returned = await plan_legendary(ctx, 1)
+    returned = await plan_legendary(ctx, 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     plan = returned.metadata["plan"]
@@ -218,7 +218,7 @@ async def test_plan_chooses_the_forge_recipe_with_the_lowest_expected_cost(gw2):
             {"output": 0.5, "ingredients": [{"id": 4, "count": 1}, {"id": 5, "count": 1}]},  # 4s per Legend on average
         ]
     }
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(forge)), 1)
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(forge)), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert [(s["item"], s["need"]) for s in result["steps"]] == [("Legend", 1), ("Ore", 2), ("Ingot", 2)]
@@ -243,7 +243,7 @@ async def test_plan_crafts_tradable_parts_when_ingredients_cost_less(gw2, monkey
     monkeypatch.setitem(SEARCH, 5, [50])
     api = {"/recipes": {**RECIPES, 50: ingot}, "/commerce/prices": prices}  # fmt: skip
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     plan = returned.metadata["plan"]
@@ -270,7 +270,7 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
         "/currencies": {},
     }
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1)
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     tree = returned.metadata["plan"]["instant"]["tree"]
 
@@ -303,7 +303,7 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
             {"vendors": ["Coin Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]},
         ]
     }
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "wallet"}), 1)
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "wallet"}), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
@@ -316,7 +316,7 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
 async def test_plan_names_the_reward_track_of_an_item_to_get(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
     wiki = FakeWiki(FORGE, tracks={6: {"Shard Reward Track": ["PvP", "WvW"]}})
-    returned = await plan_legendary(ctx_for(gw2, wiki), 1)
+    returned = await plan_legendary(ctx_for(gw2, wiki), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["PvP or WvW Reward Track: Shard"]
@@ -330,9 +330,18 @@ def test_reward_track_text_names_few_tracks_only():
 
 
 @respx.mock
+async def test_plan_legendary_refuses_an_id_of_another_item(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
+    assert isinstance(await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, " legend"), ToolReturn)
+    assert await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Gift") == {
+        "error": "Item 1 is Legend, not Gift. Find the id of Gift on the wiki."
+    }
+
+
+@respx.mock
 async def test_plan_legendary_without_inventories_says_so(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert result["steps"][2]["missing"] == 10
