@@ -69,6 +69,11 @@ def _by_chance(recipe: dict | None) -> bool:
     return bool(recipe) and recipe["output"] != int(recipe["output"])
 
 
+def _same_name(name: str) -> str:
+    """The name in lower case and with straight apostrophes, such as aurene's scale."""
+    return name.strip().replace("’", "'").lower()
+
+
 def _unit_price(p: dict | None, mode: str) -> int:
     """The Trading Post price of one item. Without buy orders, a buy order costs as much as buying instantly."""
     if not p:
@@ -247,19 +252,22 @@ PLANNER_TOOLS: list[Tool[Deps]] = []
 
 
 @tool(into=PLANNER_TOOLS)
-async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolReturn:
+async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict | ToolReturn:
     """Plan what the player still needs to make an item, usually a legendary, worked out from the account, with
     costs. Call it again to check progress. The player sees the plan as a widget.
 
-    item_id is the item's id. Steps are the recipe tree in order: the item first, then each part followed by its
-    ingredients, done steps included. An item used by several parts is listed under each with its share. cost is for
-    the missing count, for made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted
-    when that is cheaper. The widget also has a shopping list and can show the plan at buy-order prices.
+    item_id is the item's id and name its name, such as "The Bifrost". A name that doesn't match the id is an error.
+    Steps are the recipe tree in order: the item first, then each part followed by its ingredients, done steps
+    included. An item used by several parts is listed under each with its share. cost is for the missing count, for
+    made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
+    The widget also has a shopping list and can show the plan at buy-order prices.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
     if not root:
         return {"error": f"Unknown item id {item_id}."}
+    if _same_name(root["name"]) != _same_name(name):
+        return {"error": f"Item {item_id} is {root['name']}, not {name}. Find the id of {name} on the wiki."}
 
     pool: Counter[int] = Counter()
     if {"account", "inventories"} <= permissions:
@@ -400,7 +408,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
 INSTRUCTIONS = """\
 To plan a legendary or check progress on one:
 
-1. Call plan_legendary with the item id. Find the id on the wiki first if no tool result gave it.
+1. Call plan_legendary with the item id and name. Find the id on the wiki first if no tool result gave it. The wiki \
+pages Legendary weapon, Legendary armor, Legendary trinket and Legendary back item list the legendaries by name.
 2. The player sees the plan above your answer, with every step, its cost and the totals. Don't repeat the steps, \
 costs or totals, and don't write a list or table of them.
 3. Write only a short "What to do next" section: the few steps to work on first, such as the cheapest missing parts \
