@@ -1,4 +1,4 @@
-"""PreToolUse hook: block .env reads and non-conventional commits, ask before pushes and GitHub writes."""
+"""PreToolUse hook: block .env reads and non-conventional commits, ask before git and gh commands that delete."""
 
 import json
 import re
@@ -8,13 +8,19 @@ import sys
 ENV_FILE = re.compile(r"""(^|[\\/\s"'=:(])\.env(?![\w.-])""")
 ENV_ALLOWED = re.compile(r"""--env-file[= ]+["']?\.env\b|(test -[ef]|\[ -[ef]|Test-Path)\s+["']?\.env\b""")
 
-# Only where a command starts, so commit messages mentioning them don't count.
+# Only where a command starts, so commit messages mentioning them don't count. ARGS stays within one command.
 CMD_START = r"(?:^|[;&|(\n])\s*"
+ARGS = r"[^;&|\n]*"
 NEEDS_APPROVAL = [
-    re.compile(CMD_START + r"git\s+push\b"),
-    re.compile(CMD_START + r"gh\s+pr\s+(create|edit|close|reopen|merge|comment|review)\b"),
-    re.compile(CMD_START + r"gh\s+issue\s+(create|edit|close|reopen|delete|comment|transfer)\b"),
-    re.compile(CMD_START + r"gh\s+label\s+(create|edit|delete)\b"),
+    # Deleted or overwritten remote refs: --delete, :ref, force pushes.
+    re.compile(CMD_START + r"git\s+push\b" + ARGS + r"(\s(--delete|-d|--force\S*|-f|--mirror|--prune)\b|\s[:+]\S)"),
+    re.compile(CMD_START + r"git\s+(branch|tag)\b" + ARGS + r"\s(-d|-D|--delete)\b"),
+    re.compile(CMD_START + r"git\s+reset\b" + ARGS + r"\s--hard\b"),
+    re.compile(CMD_START + r"git\s+(clean|rm|restore)\b"),
+    re.compile(CMD_START + r"git\s+checkout\b" + ARGS + r"\s(--|\.)(\s|$)"),
+    re.compile(CMD_START + r"git\s+stash\s+(drop|clear)\b"),
+    re.compile(CMD_START + r"git\s+worktree\s+(remove|prune)\b"),
+    re.compile(CMD_START + r"gh\s+[\w-]+\s+delete\b"),
 ]
 
 COMMIT_HEADER = re.compile(r"\b(feat|fix|chore|docs|refactor|test|ci|build|perf|style|revert)\([\w./-]+\)!?: \S")
@@ -40,7 +46,7 @@ def check(tool: str, args: dict) -> tuple[str, str] | None:
         return "deny", "Use a conventional commit with scope: `type(scope): summary`."
 
     if any(p.search(cmd) for p in NEEDS_APPROVAL):
-        return "ask", "Pushes and GitHub issue/PR/label changes need explicit approval."
+        return "ask", "Git and gh commands that delete or discard things need explicit approval."
     return None
 
 

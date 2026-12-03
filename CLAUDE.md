@@ -3,7 +3,7 @@
 Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API and GW2 Wiki tools. FastAPI backend, plain HTML/JS frontend, SQLite cache, one Docker image behind a Cloudflare Tunnel. Live at gw2wayfinder.com, deployed from main.
 
 > [!NOTE]
-> Hooks in [.claude/settings.json](.claude/settings.json) enforce part of these rules: [guard.py](.claude/hooks/guard.py) blocks `.env` reads and non-conventional commits and asks before pushes and GitHub writes; [checks_before_push.py](.claude/hooks/checks_before_push.py) runs the CI checks before every push.
+> Hooks in [.claude/settings.json](.claude/settings.json) enforce part of these rules: [guard.py](.claude/hooks/guard.py) blocks `.env` reads and non-conventional commits and asks before git and gh commands that delete or discard things; [checks_before_push.py](.claude/hooks/checks_before_push.py) runs the CI checks before every push.
 
 ## Hard constraints
 
