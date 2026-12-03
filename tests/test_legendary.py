@@ -12,7 +12,14 @@ from app.gw2 import BASE_URL, GW2Client
 from app.tools import WikiLimitReached, wiki_counter
 from app.tools.account import account_achievements
 from app.tools.legendary import CHANCE_NOTE, expand, plan_legendary
-from app.tools.sources import REWARDS_KEY, achievements_by_reward, build_rewards_index, item_sources
+from app.tools.sources import (
+    REWARDS_KEY,
+    achievements_by_reward,
+    build_rewards_index,
+    currency_ids,
+    item_sources,
+    rank_offers,
+)
 
 # Legend (1) = Gift (2) + Precursor (3) + 2 Ore (4), in the Mystic Forge.
 # Gift (2) = 10 Ingot (5) + 3 Shard (6) + 100 Karma, crafted. Precursor (3) = 20 Dust (7), crafted.
@@ -303,6 +310,22 @@ async def test_item_sources_ranks_offers_and_skips_finished_achievements(gw2):
     assert ore["how"] == "Mined."
     assert shard["achievement"] == {"name": "Collection 101", "id": 101, "progress": "2/5"}
     assert result["wallet_needed_for_first_offers"] == [{"currency": "Spirit Shard", "need": 100, "have": 150}]
+
+
+def test_rank_offers_prefers_the_offer_the_wallet_covers_most_when_none_can_be_paid():
+    magic = [{"count": 96, "currency": "Coin"}, {"count": 100, "currency": "Volatile Magic"}]
+    offers = [
+        {"vendors": ["Magic"], "quantity": 1, "cost": magic},
+        {"vendors": ["Karma"], "quantity": 1, "cost": [{"count": 2100, "currency": "Karma"}]},
+    ]
+    ids = {"Coin": 1, "Karma": 2, "Volatile Magic": 45}
+    ranked = rank_offers(offers, 410, {1: 10**6, 2: 825_039, 45: 16_996}, ids)
+    assert [o["vendors"] for o, _ in ranked] == [["Karma"], ["Magic"]]
+
+
+def test_currency_ids_match_singular_wiki_names():
+    ids = currency_ids({1: {"id": 1, "name": "Tales of Dungeon Delving"}, 2: {"id": 2, "name": "Canach Coins"}})
+    assert (ids["Tale of Dungeon Delving"], ids["Canach Coin"], ids["Canach Coins"]) == (1, 2, 2)
 
 
 @respx.mock

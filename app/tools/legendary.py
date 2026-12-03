@@ -27,7 +27,14 @@ from app.tools import (
     wiki_counter,
 )
 from app.tools.account import owned_items
-from app.tools.sources import currencies_by_id, rank_offers, unfinished_achievements, wallet, wallet_cost
+from app.tools.sources import (
+    currencies_by_id,
+    currency_ids,
+    rank_offers,
+    unfinished_achievements,
+    wallet,
+    wallet_cost,
+)
 from app.wiki import WikiClient, WikiUnavailable
 
 MAX_DEPTH = 10
@@ -235,7 +242,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     prices = await gw2.get_many("/commerce/prices", to_buy, PRICE_TTL)
     have = await wallet(ctx)
     currencies = await currencies_by_id(gw2)
-    currency_ids = {c["name"]: c["id"] for c in currencies.values()}
+    ids_by_name = currency_ids(currencies)
     achievement_ids, _ = await unfinished_achievements(ctx, to_get)
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
     try:
@@ -244,7 +251,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         offers = {}
         plan.wiki_incomplete = True
     # One offer per item for all its places, chosen for the whole count, so the wallet is not counted for each place.
-    vendor_offer = {i: rank_offers(found, missing[i], have, currency_ids)[0][0] for i, found in offers.items() if found}
+    vendor_offer = {i: rank_offers(found, missing[i], have, ids_by_name)[0][0] for i, found in offers.items() if found}
 
     def unit_price(id_: int, mode: str) -> int:
         """The Trading Post price of one item. Without buy orders, a buy order costs as much as buying instantly."""
@@ -269,7 +276,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         if id_ in vendor_offer:
             offer = vendor_offer[id_]
             units = math.ceil(missing / offer["quantity"])
-            return wallet_cost(offer, units, currency_ids), f"Vendor: {offer['vendors'][0]}"
+            # Some vendors are wiki subpages, such as Dungeon Armor and Weapons/Crucible of Eternity.
+            vendor = min(offer["vendors"], key=lambda v: "/" in v)
+            return wallet_cost(offer, units, ids_by_name), f"Vendor: {vendor}"
         return cost, "Get"
 
     def cost_text(cost: Counter[int]) -> str:
