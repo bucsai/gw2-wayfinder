@@ -31,6 +31,7 @@ from app.tools.sources import (
     currencies_by_id,
     currency_ids,
     rank_offers,
+    reward_track_text,
     unfinished_achievements,
     wallet,
     wallet_cost,
@@ -294,8 +295,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     wiki_incomplete = any(plan.wiki_incomplete for plan in plans.values())
     try:
         offers = await wiki.vendor_offers([i for i in to_get if i not in achievement_ids], on_fetch)
+        tracks = await wiki.reward_tracks([i for i in to_get if i not in achievement_ids and i not in offers], on_fetch)
     except WikiLimitReached, WikiUnavailable:
-        offers = {}
+        offers, tracks = {}, {}
         wiki_incomplete = True
 
     def cost_text(cost: Counter[int]) -> str:
@@ -333,6 +335,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
                 # Some vendors are wiki subpages, such as Dungeon Armor and Weapons/Crucible of Eternity.
                 vendor = min(offer["vendors"], key=lambda v: "/" in v)
                 return wallet_cost(offer, units, ids_by_name), f"Vendor: {vendor}"
+            if id_ in tracks:
+                return cost, reward_track_text(tracks[id_])
             return cost, "Get"
 
         rows: list[dict] = []  # for the model

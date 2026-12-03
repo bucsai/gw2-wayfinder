@@ -19,6 +19,7 @@ from app.tools.sources import (
     currency_ids,
     item_sources,
     rank_offers,
+    reward_track_text,
 )
 
 # Legend (1) = Gift (2) + Precursor (3) + 2 Ore (4), in the Mystic Forge.
@@ -69,8 +70,9 @@ def gw2_api(account: dict | None = None):
 
 
 class FakeWiki:
-    def __init__(self, forge=None, offers=None, items=None, titles=None):
+    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None):
         self.forge, self.offers, self.items_, self.titles = forge or {}, offers or {}, items or {}, titles or {}
+        self.tracks = tracks or {}
         self.forge_asked: list[int] = []
         self.titles_asked: set[str] = set()
 
@@ -80,6 +82,9 @@ class FakeWiki:
 
     async def vendor_offers(self, ids, on_fetch=None):
         return {i: self.offers[i] for i in ids if i in self.offers}
+
+    async def reward_tracks(self, ids, on_fetch=None):
+        return {i: self.tracks[i] for i in ids if i in self.tracks}
 
     async def items(self, ids, on_fetch=None):
         return {i: self.items_[i] for i in ids if i in self.items_}
@@ -305,6 +310,23 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
     assert returned.metadata["plan"]["instant"]["shopping"]["vendors"] == [
         {"id": 6, "name": "Shard", "have": 0, "need": 6, "count": 6, "vendor": "Coin Trader", "cost": {1: 300}},
     ]
+
+
+@respx.mock
+async def test_plan_names_the_reward_track_of_an_item_to_get(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
+    wiki = FakeWiki(FORGE, tracks={6: {"Shard Reward Track": ["PvP", "WvW"]}})
+    returned = await plan_legendary(ctx_for(gw2, wiki), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["PvP or WvW Reward Track: Shard"]
+
+
+def test_reward_track_text_names_few_tracks_only():
+    assert reward_track_text({"A Reward Track": ["WvW"], "B Dungeon Track": ["WvW"]}) == (
+        "WvW Reward Track: A or B Dungeon Track"
+    )
+    assert reward_track_text({t: ["PvP"] for t in "ABC"}) == "PvP Reward Tracks"
 
 
 @respx.mock
