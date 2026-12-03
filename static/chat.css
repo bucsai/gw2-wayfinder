@@ -146,7 +146,6 @@
 .plan .details > * {
   padding: 1px 6px; font-size: 0.8rem; background: var(--surface-2); border-radius: var(--radius-sm);
 }
-.plan .details > .slot { display: contents; }
 .plan .count { font-variant-numeric: tabular-nums; }
 .plan .how { color: var(--muted); }
 .plan .ask {

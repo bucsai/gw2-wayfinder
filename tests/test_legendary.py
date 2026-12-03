@@ -183,21 +183,22 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert result["in_legendary_armory"] is False
     assert "notes" not in result
 
-    tree = plan["tree"]
+    tree = plan["instant"]["tree"]
     # Buy orders at half the price: 6 Ingots, the Precursor and 1 Ore cost 4s instead of 8s.
     assert (tree["name"], tree["done"]) == ("Legend", False)
-    assert tree["cost"] == {"instant": {1: 950, 2: 100}, "order": {1: 550, 2: 100}}
+    assert (tree["cost"], plan["order"]["tree"]["cost"]) == ({1: 950, 2: 100}, {1: 550, 2: 100})
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
-    assert plan["totals"]["instant"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
-    assert plan["totals"]["order"][0] == {"id": 1, "name": "Gold", "need": 550, "have": 0, "missing": 550}
+    assert plan["instant"]["totals"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+    assert plan["order"]["totals"][0] == {"id": 1, "name": "Gold", "need": 550, "have": 0, "missing": 550}
     # 8s on the Trading Post and 1s 50c at the vendor make the 9s 50c of gold in the totals.
-    assert plan["shopping"]["trading_post"] == [
-        {"id": 5, "name": "Ingot", "have": 4, "need": 10, "count": 6, "instant": 100, "order": 50},
-        {"id": 3, "name": "Precursor", "have": 0, "need": 1, "count": 1, "instant": 100, "order": 50},
-        {"id": 4, "name": "Ore", "have": 1, "need": 2, "count": 1, "instant": 100, "order": 50},
+    assert plan["instant"]["shopping"]["trading_post"] == [
+        {"id": 5, "name": "Ingot", "have": 4, "need": 10, "count": 6, "price": 100},
+        {"id": 3, "name": "Precursor", "have": 0, "need": 1, "count": 1, "price": 100},
+        {"id": 4, "name": "Ore", "have": 1, "need": 2, "count": 1, "price": 100},
     ]
-    assert plan["shopping"]["vendors"] == [
+    assert [i["price"] for i in plan["order"]["shopping"]["trading_post"]] == [50, 50, 50]
+    assert plan["instant"]["shopping"]["vendors"] == [
         {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}},
     ]
 
@@ -221,6 +222,38 @@ async def test_plan_chooses_the_forge_recipe_with_the_lowest_expected_cost(gw2):
 
 
 @respx.mock
+async def test_plan_crafts_tradable_parts_when_ingredients_cost_less(gw2, monkeypatch):
+    # An Ingot from 2 Ore costs 2s instead of 3s at instant-buy prices, but 1s instead of 50c with buy orders.
+    ingot = {
+        "id": 50,
+        "disciplines": ["Armorsmith"],
+        "min_rating": 0,
+        "output_item_count": 1,
+        "ingredients": [{"type": "Item", "id": 4, "count": 2}],
+    }
+    prices = {
+        **PRICES,
+        5: {"id": 5, "buys": {"unit_price": 50, "quantity": 9}, "sells": {"unit_price": 300, "quantity": 9}},
+    }
+    monkeypatch.setitem(SEARCH, 5, [50])
+    api = {"/recipes": {**RECIPES, 50: ingot}, "/commerce/prices": prices}  # fmt: skip
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    plan = returned.metadata["plan"]
+
+    assert result["steps"][2] == {
+        "level": 2, "item": "Ingot", "id": 5, "have": 0, "need": 10, "missing": 10, "how": "Craft: Armorsmith 0",
+        "cost": "20s",
+    }  # fmt: skip
+    instant, order = (plan[mode]["tree"]["parts"][0]["parts"][0] for mode in ("instant", "order"))
+    assert [(p["name"], p["need"]) for p in instant["parts"]] == [("Ore", 20)]
+    assert (order["how"], order["parts"], order["cost"]) == ("Trading Post", [], {1: 500})
+    assert [i["name"] for i in plan["order"]["shopping"]["trading_post"]] == ["Ingot", "Precursor", "Ore"]
+
+
+@respx.mock
 async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
     # The Precursor also takes 3 Ore here, and is crafted since some Dust is owned.
     precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 4, "count": 3}]}
@@ -234,7 +267,7 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1)
     assert isinstance(returned, ToolReturn)
-    tree = returned.metadata["plan"]["tree"]
+    tree = returned.metadata["plan"]["instant"]["tree"]
 
     def shape(node):
         return [(p["name"], p["have"], p["need"], shape(p)) for p in node["parts"]]
@@ -269,7 +302,7 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
-    assert returned.metadata["plan"]["shopping"]["vendors"] == [
+    assert returned.metadata["plan"]["instant"]["shopping"]["vendors"] == [
         {"id": 6, "name": "Shard", "have": 0, "need": 6, "count": 6, "vendor": "Coin Trader", "cost": {1: 300}},
     ]
 
