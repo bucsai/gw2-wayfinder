@@ -27,12 +27,20 @@ from app.tools import (
     wiki_counter,
 )
 from app.tools.account import owned_items
-from app.tools.sources import currencies_by_id, rank_offers, unfinished_achievements, wallet, wallet_cost
+from app.tools.sources import (
+    currencies_by_id,
+    currency_ids,
+    rank_offers,
+    unfinished_achievements,
+    wallet,
+    wallet_cost,
+)
 from app.wiki import WikiClient, WikiUnavailable
 
 MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 COIN = 1  # currency id of gold, silver and copper
+MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}"}
 CHANCE_NOTE = (
     "Some Mystic Forge steps give their output only by chance, such as Mystic Clovers. Their ingredient counts and "
@@ -211,7 +219,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
 
     item_id is the item's id. Steps are the recipe tree in order: the item first, then each part followed by its
     ingredients, done steps included. An item used by several parts is listed under each with its share. cost is for
-    the missing count, for made parts the sum of their ingredients.
+    the missing count, for made parts the sum of their ingredients, at instant-buy prices. The widget also has a
+    shopping list and can show buy-order prices.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
@@ -233,7 +242,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     prices = await gw2.get_many("/commerce/prices", to_buy, PRICE_TTL)
     have = await wallet(ctx)
     currencies = await currencies_by_id(gw2)
-    currency_ids = {c["name"]: c["id"] for c in currencies.values()}
+    ids_by_name = currency_ids(currencies)
     achievement_ids, _ = await unfinished_achievements(ctx, to_get)
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
     try:
@@ -241,23 +250,35 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
     except WikiLimitReached, WikiUnavailable:
         offers = {}
         plan.wiki_incomplete = True
+    # One offer per item for all its places, chosen for the whole count, so the wallet is not counted for each place.
+    vendor_offer = {i: rank_offers(found, missing[i], have, ids_by_name)[0][0] for i, found in offers.items() if found}
 
-    def own_cost(n: dict, missing: int) -> tuple[Counter[int], str]:
+    def unit_price(id_: int, mode: str) -> int:
+        """The Trading Post price of one item. Without buy orders, a buy order costs as much as buying instantly."""
+        p = prices.get(id_)
+        if not p:
+            return 0
+        return p["buys"]["unit_price"] if mode == "order" and p["buys"]["unit_price"] else p["sells"]["unit_price"]
+
+    def own_cost(n: dict, missing: int, mode: str) -> tuple[Counter[int], str]:
         """A place's own cost by currency id, without its ingredients, and how to do it."""
         id_, s, cost = n["id"], plan.steps[n["id"]], Counter[int]()
         if not missing:
             return cost, ""
         if s.action == "buy":
-            cost[COIN] = prices[id_]["sells"]["unit_price"] * missing if id_ in prices else 0
+            cost[COIN] = unit_price(id_, mode) * missing
             return cost, "Trading Post"
         if s.recipe:
             how = HOW[s.action].format(s.recipe["source"])
-            return n["currencies"], f"{how}, by chance" if _by_chance(s.recipe) else how
+            return n["currencies"].copy(), f"{how}, by chance" if _by_chance(s.recipe) else how
         if id_ in achievement_ids:
             return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
-        if id_ in offers:
-            offer, units = rank_offers(offers[id_], missing, have, currency_ids)[0]
-            return wallet_cost(offer, units, currency_ids), f"Vendor: {offer['vendors'][0]}"
+        if id_ in vendor_offer:
+            offer = vendor_offer[id_]
+            units = math.ceil(missing / offer["quantity"])
+            # Some vendors are wiki subpages, such as Dungeon Armor and Weapons/Crucible of Eternity.
+            vendor = min(offer["vendors"], key=lambda v: "/" in v)
+            return wallet_cost(offer, units, ids_by_name), f"Vendor: {vendor}"
         return cost, "Get"
 
     def cost_text(cost: Counter[int]) -> str:
@@ -267,38 +288,62 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         )
 
     rows: list[dict] = []  # for the model
+    vendor_items: dict[int, dict] = {}  # for the shopping list, added up over the places of each item
 
-    def build(n: dict, level: int) -> tuple[dict, Counter[int]]:
-        """The widget's node for a step, with its cost including its parts."""
+    def build(n: dict, level: int) -> tuple[dict, dict[str, Counter[int]]]:
+        """The widget's node for a step, with its cost including its parts, by price mode."""
         id_, need, owned = n["id"], n["need"], n["have"]
-        cost, how = own_cost(n, need - owned)
+        costs, how = {}, ""
+        for mode in MODES:
+            costs[mode], how = own_cost(n, need - owned, mode)
+        if how.startswith("Vendor: "):
+            s = plan.steps[id_]
+            item = {"id": id_, "name": names.get(id_, str(id_)), "have": s.have, "need": s.need}
+            item = vendor_items.setdefault(id_, item | {"count": 0, "vendor": how.removeprefix("Vendor: "), "cost": {}})
+            item["count"] += need - owned
+            item["cost"] = dict(Counter(item["cost"]) + costs["instant"])
         row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
         row |= {"missing": need - owned, "how": how}
         rows.append(row)
         parts = []
         for p in n["parts"]:
-            part, part_cost = build(p, level + 1)
+            part, part_costs = build(p, level + 1)
             parts.append(part)
-            cost += part_cost
-        if cost:
-            row["cost"] = cost_text(cost)
+            for mode in MODES:
+                costs[mode] += part_costs[mode]
+        if costs["instant"]:
+            row["cost"] = cost_text(costs["instant"])
         node = {"id": id_, "name": names.get(id_, str(id_)), "have": owned, "need": need, "done": owned >= need}
-        return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
+        return node | {"how": how, "cost": {m: dict(c) for m, c in costs.items()}, "parts": parts}, costs
 
     widget_tree, total = build(tree(plan, item_id), 0)
-    # Gold first, then other currencies. With the wallet, also what the player has and what is still missing.
-    totals = []
-    for c, n in sorted(total.items(), key=lambda cn: cn[0] != COIN):
-        row = {"id": c, "name": "Gold" if c == COIN else currencies.get(c, {}).get("name", str(c)), "need": n}
-        if {"account", "wallet"} <= permissions:
-            row |= {"have": have.get(c, 0), "missing": max(0, n - have.get(c, 0))}
-        totals.append(row)
+
+    def totals_for(cost: Counter[int]) -> list[dict]:
+        """Gold first, then other currencies. With the wallet, also what the player has and what is still missing."""
+        totals = []
+        for c, n in sorted(cost.items(), key=lambda cn: cn[0] != COIN):
+            row = {"id": c, "name": "Gold" if c == COIN else currencies.get(c, {}).get("name", str(c)), "need": n}
+            if {"account", "wallet"} <= permissions:
+                row |= {"have": have.get(c, 0), "missing": max(0, n - have.get(c, 0))}
+            totals.append(row)
+        return totals
+
+    totals = {mode: totals_for(total[mode]) for mode in MODES}
+    # Every item to buy once, in tree order, with its count over all steps.
+    trading_post = [
+        {"id": i, "name": names.get(i, str(i)), "have": plan.steps[i].have, "need": plan.steps[i].need}
+        | {"count": missing[i]}
+        | {mode: unit_price(i, mode) for mode in MODES}
+        for i in dict.fromkeys(r["id"] for r in rows)
+        if i in to_buy
+    ]
+    shopping = {"trading_post": trading_post, "vendors": list(vendor_items.values())}
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
     result["totals"] = [
         {"currency": t["name"]}
         | {k: coins(v) if t["id"] == COIN else v for k, v in t.items() if k not in ("id", "name")}
-        for t in totals
+        for t in totals["instant"]
     ]
     if {"account", "inventories", "unlocks"} <= permissions:
         armory = await account_get(ctx, "/account/legendaryarmory")
@@ -314,7 +359,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         notes.append("Some recipes or vendors could not be read from the wiki. Asking again later fills them in.")
     if notes:
         result["notes"] = notes
-    widget = {"tree": widget_tree, "totals": totals, "notes": notes}
+    widget = {"tree": widget_tree, "totals": totals, "shopping": shopping, "notes": notes}
     widget["in_legendary_armory"] = result.get("in_legendary_armory", False)
     return ToolReturn(result, metadata={"plan": widget})
 

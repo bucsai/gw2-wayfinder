@@ -59,6 +59,19 @@ async def currencies_by_id(gw2: GW2Client) -> dict[int, dict]:
     return await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
 
 
+def currency_ids(currencies: dict[int, dict]) -> dict[str, int]:
+    """Currency ids by name. Vendor costs on the wiki use the singular of a few plural names, such as Tale of Dungeon
+    Delving for Tales of Dungeon Delving, so those are added with each word ending in s made singular.
+    """
+    ids = {c["name"]: c["id"] for c in currencies.values()}
+    for name, id_ in list(ids.items()):
+        words = name.split()
+        for i, word in enumerate(words):
+            if word.endswith("s"):
+                ids.setdefault(" ".join([*words[:i], word[:-1], *words[i + 1 :]]), id_)
+    return ids
+
+
 async def wallet(ctx: RunContext[Deps]) -> dict[int, int]:
     """The player's wallet by currency id. Empty without the wallet permission."""
     if not {"account", "wallet"} <= ctx.deps.session.permissions:
@@ -91,13 +104,17 @@ def rank_offers(
     offers: list[dict], count: int, wallet: dict[int, int], currency_ids: dict[str, int]
 ) -> list[tuple[dict, int]]:
     """Vendor offers with the units to buy for count items. Offers the wallet can pay come first, then offers in
-    wallet currencies, then offers that cost items.
+    wallet currencies, by how much of the cost the wallet covers, then offers that cost items.
     """
     units = [(o, math.ceil(count / o["quantity"])) for o in offers]
 
+    def covered(o: dict, n: int) -> float:
+        return min(wallet.get(currency_ids.get(c["currency"], 0), 0) / (c["count"] * n or 1) for c in o["cost"])
+
     def key(offer_units):
         o, n = offer_units
-        return not can_pay(o, n, wallet, currency_ids), not all(c["currency"] in currency_ids for c in o["cost"])
+        in_wallet = all(c["currency"] in currency_ids for c in o["cost"])
+        return not can_pay(o, n, wallet, currency_ids), not in_wallet, -covered(o, n)
 
     return sorted(units, key=key)
 
@@ -137,7 +154,7 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
     have = await wallet(ctx)
     currencies = await currencies_by_id(gw2)
-    currency_ids = {c["name"]: c["id"] for c in currencies.values()}
+    ids_by_name = currency_ids(currencies)
 
     names = await item_names(gw2, ids)
     needed: Counter[int] = Counter()
@@ -154,17 +171,17 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
                 row["achievement"]["progress"] = f"{progress[a_id].get('current', 0)}/{progress[a_id].get('max', '?')}"
         if i in offers:
             cost_key = "total_cost" if i in quantities else "cost"  # for the whole quantity, not each
-            ranked = rank_offers(offers[i], count, have, currency_ids)
+            ranked = rank_offers(offers[i], count, have, ids_by_name)
             row["vendors"] = [
                 {
                     "vendors": o["vendors"][:3],
                     cost_key: ", ".join(_cost(c["count"] * units, c["currency"]) for c in o["cost"]),
-                    "wallet_can_pay": can_pay(o, units, have, currency_ids),
+                    "wallet_can_pay": can_pay(o, units, have, ids_by_name),
                 }
                 for o, units in ranked[:OFFERS_SHOWN]
             ]
             if i in quantities and i not in achievement_ids:
-                needed += wallet_cost(*ranked[0], currency_ids)
+                needed += wallet_cost(*ranked[0], ids_by_name)
         if i in hints:
             h = hints[i]
             row |= {"how": h["hint"]} if h["hint"] else {}

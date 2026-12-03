@@ -12,7 +12,14 @@ from app.gw2 import BASE_URL, GW2Client
 from app.tools import WikiLimitReached, wiki_counter
 from app.tools.account import account_achievements
 from app.tools.legendary import CHANCE_NOTE, expand, plan_legendary
-from app.tools.sources import REWARDS_KEY, achievements_by_reward, build_rewards_index, item_sources
+from app.tools.sources import (
+    REWARDS_KEY,
+    achievements_by_reward,
+    build_rewards_index,
+    currency_ids,
+    item_sources,
+    rank_offers,
+)
 
 # Legend (1) = Gift (2) + Precursor (3) + 2 Ore (4), in the Mystic Forge.
 # Gift (2) = 10 Ingot (5) + 3 Shard (6) + 100 Karma, crafted. Precursor (3) = 20 Dust (7), crafted.
@@ -177,10 +184,22 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert "notes" not in result
 
     tree = plan["tree"]
-    assert (tree["name"], tree["done"], tree["cost"]) == ("Legend", False, {1: 950, 2: 100})
+    # Buy orders at half the price: 6 Ingots, the Precursor and 1 Ore cost 4s instead of 8s.
+    assert (tree["name"], tree["done"]) == ("Legend", False)
+    assert tree["cost"] == {"instant": {1: 950, 2: 100}, "order": {1: 550, 2: 100}}
     assert [p["name"] for p in tree["parts"]] == ["Gift", "Precursor", "Ore"]
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
-    assert plan["totals"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+    assert plan["totals"]["instant"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
+    assert plan["totals"]["order"][0] == {"id": 1, "name": "Gold", "need": 550, "have": 0, "missing": 550}
+    # 8s on the Trading Post and 1s 50c at the vendor make the 9s 50c of gold in the totals.
+    assert plan["shopping"]["trading_post"] == [
+        {"id": 5, "name": "Ingot", "have": 4, "need": 10, "count": 6, "instant": 100, "order": 50},
+        {"id": 3, "name": "Precursor", "have": 0, "need": 1, "count": 1, "instant": 100, "order": 50},
+        {"id": 4, "name": "Ore", "have": 1, "need": 2, "count": 1, "instant": 100, "order": 50},
+    ]
+    assert plan["shopping"]["vendors"] == [
+        {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}},
+    ]
 
 
 @respx.mock
@@ -228,6 +247,34 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
 
 
 @respx.mock
+async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
+    # The Precursor also takes 3 Shards. The Karma pays for the Shards of one place, but not for all 6.
+    precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 6, "count": 3}]}
+    account = {
+        "/recipes": {**RECIPES, 30: precursor},
+        "/account/bank": [{"id": 7, "count": 5}],
+        "/account/materials": [],
+        "/account/inventory": [],
+        "/account/wallet": [{"id": 1, "value": 1000}, {"id": 2, "value": 200}],
+        "/currencies": {1: {"id": 1, "name": "Coin"}, 2: {"id": 2, "name": "Karma"}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
+    offers = {
+        6: [
+            {"vendors": ["Karma Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Karma"}]},
+            {"vendors": ["Coin Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]},
+        ]
+    }
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "wallet"}), 1)
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
+    assert returned.metadata["plan"]["shopping"]["vendors"] == [
+        {"id": 6, "name": "Shard", "have": 0, "need": 6, "count": 6, "vendor": "Coin Trader", "cost": {1: 300}},
+    ]
+
+
+@respx.mock
 async def test_plan_legendary_without_inventories_says_so(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1)
@@ -263,6 +310,22 @@ async def test_item_sources_ranks_offers_and_skips_finished_achievements(gw2):
     assert ore["how"] == "Mined."
     assert shard["achievement"] == {"name": "Collection 101", "id": 101, "progress": "2/5"}
     assert result["wallet_needed_for_first_offers"] == [{"currency": "Spirit Shard", "need": 100, "have": 150}]
+
+
+def test_rank_offers_prefers_the_offer_the_wallet_covers_most_when_none_can_be_paid():
+    magic = [{"count": 96, "currency": "Coin"}, {"count": 100, "currency": "Volatile Magic"}]
+    offers = [
+        {"vendors": ["Magic"], "quantity": 1, "cost": magic},
+        {"vendors": ["Karma"], "quantity": 1, "cost": [{"count": 2100, "currency": "Karma"}]},
+    ]
+    ids = {"Coin": 1, "Karma": 2, "Volatile Magic": 45}
+    ranked = rank_offers(offers, 410, {1: 10**6, 2: 825_039, 45: 16_996}, ids)
+    assert [o["vendors"] for o, _ in ranked] == [["Karma"], ["Magic"]]
+
+
+def test_currency_ids_match_singular_wiki_names():
+    ids = currency_ids({1: {"id": 1, "name": "Tales of Dungeon Delving"}, 2: {"id": 2, "name": "Canach Coins"}})
+    assert (ids["Tale of Dungeon Delving"], ids["Canach Coin"], ids["Canach Coins"]) == (1, 2, 2)
 
 
 @respx.mock
