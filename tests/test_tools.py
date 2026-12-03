@@ -10,7 +10,7 @@ from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import after_fees
 from app.tools.account import character_details, trading_post_orders
-from app.tools.public import get_prices, get_skills, get_specializations
+from app.tools.public import get_prices, get_skills, get_specializations, wiki_page
 
 ITEMS = [{"id": 1, "name": "Mystic Coin"}, {"id": 2, "name": "Glob of Ectoplasm"}]
 
@@ -180,3 +180,18 @@ async def test_get_skills_returns_recharge(ctx):
 
     assert result["skills"][0]["recharge"] == 20
     assert result["skills"][0]["weapon_type"] is None
+
+
+class PageWiki:
+    async def page(self, title, on_fetch=None):
+        return {"title": title, "ids": [1], "text": ("a" * 2499 + "\n") * 5} if title == "Long" else None
+
+
+async def test_wiki_page_reads_long_pages_in_parts_at_line_breaks():
+    ctx: Any = SimpleNamespace(deps=SimpleNamespace(wiki=PageWiki()))
+    first = await wiki_page(ctx, "Long")
+    assert first["ids"] == [1]
+    assert first["text"].endswith("a\n\n[5,000 more characters: call again with offset=7500]")
+    last = await wiki_page(ctx, "Long", 7500)
+    assert last["text"] == ("a" * 2499 + "\n") * 2
+    assert "error" in await wiki_page(ctx, "Nope")

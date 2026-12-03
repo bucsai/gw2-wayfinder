@@ -5,6 +5,7 @@ from pydantic_ai import RunContext
 from app.tools import (
     PRICE_TTL,
     STATIC_TTL,
+    WIKI_PAGE_CHARS,
     Deps,
     after_fees,
     clean,
@@ -189,7 +190,18 @@ async def wiki_search(ctx: RunContext[Deps], query: str) -> dict:
 
 
 @tool()
-async def wiki_page(ctx: RunContext[Deps], title: str) -> dict:
-    """Read a GW2 Wiki page by exact title. Returns the page text and any game ids from its infobox."""
+async def wiki_page(ctx: RunContext[Deps], title: str, offset: int = 0) -> dict:
+    """Read a GW2 Wiki page by exact title. Returns the page text and any game ids from its infobox.
+
+    Long pages come in parts. Read the next part with the offset the text ends with, only if what you need is not in
+    the parts you have.
+    """
     page = await ctx.deps.wiki.page(title, wiki_counter(ctx.deps))
-    return page or {"error": "Page not found. Use wiki_search to find the exact title."}
+    if not page:
+        return {"error": "Page not found. Use wiki_search to find the exact title."}
+    text, end = page["text"], offset + WIKI_PAGE_CHARS
+    more = ""
+    if end < len(text):
+        end = max(text.rfind("\n", offset, end) + 1, end - WIKI_PAGE_CHARS // 4)  # after a line break if one is near
+        more = f"\n[{len(text) - end:,} more characters: call again with offset={end}]"
+    return page | {"text": text[offset:end] + more}

@@ -19,6 +19,7 @@ PRICE_TTL = 300
 WIKI_FETCHES_PER_RUN = 3
 WIKI_FETCHES_PER_SESSION = 50
 WIKI_FETCHES_PER_BATCH_CALL = 20  # for tools that look up many items with batched wiki queries
+WIKI_PAGE_CHARS = 8000  # page text per wiki_page call
 
 
 class WikiLimitReached(Exception):

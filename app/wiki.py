@@ -23,7 +23,6 @@ API_URL = "https://wiki.guildwars2.com/api.php"
 IMAGES_URL = "https://wiki.guildwars2.com/images/"
 IMAGE_TYPES = {"image/png", "image/jpeg"}
 MIN_INTERVAL = 1.0
-MAX_PAGE_CHARS = 8000
 ASK_BATCH = 10  # ids per semantic query; the wiki refuses about 20 or more as too large
 ASK_LIMIT = 500  # results per request
 MAX_HINT_CHARS = 300
@@ -341,10 +340,7 @@ def _parse_page(data: dict) -> dict | None:
         return None  # missing page
     parse = data["parse"]
     ids = [int(i) for i in re.findall(r"^\|\s*id\s*=\s*(\d+)", parse.get("wikitext", ""), re.MULTILINE)]
-    text = html_to_text(parse.get("text", ""))
-    if len(text) > MAX_PAGE_CHARS:
-        text = text[:MAX_PAGE_CHARS] + "\n[truncated]"
-    return {"title": parse["title"], "ids": ids, "text": text}
+    return {"title": parse["title"], "ids": ids, "text": html_to_text(parse.get("text", ""))}
 
 
 class _TextExtractor(HTMLParser):
