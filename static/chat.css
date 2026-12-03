@@ -108,6 +108,24 @@
 .plan-progress progress::-webkit-progress-bar { background: var(--surface-2); }
 .plan-progress progress::-webkit-progress-value { background: var(--gold); }
 .plan-progress progress::-moz-progress-bar { background: var(--gold); }
+/* Tabs on the left, the price toggle on the right. */
+.plan-bar {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--space-2);
+  margin-top: var(--space-3); border-bottom: 1px solid var(--line);
+}
+.plan-tabs { display: flex; gap: var(--space-3); }
+.plan-tabs button { padding: var(--space-1) 0; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.plan-tabs button[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--gold); }
+.plan-prices { display: flex; margin-bottom: var(--space-1); font-size: var(--text-xs); }
+.plan-prices button { padding: 1px var(--space-2); color: var(--muted); border: 1px solid var(--line); }
+.plan-prices button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.plan-prices button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; }
+.plan-prices button[aria-pressed="true"] { color: var(--surface); background: var(--gold); border-color: var(--gold); }
+.plan-panel { margin-top: var(--space-2); }
+.plan-shopping tbody th { color: inherit; }
+.plan-shopping .count { margin-left: var(--space-1); font-size: 0.8rem; color: var(--muted); }
+.plan-shopping tfoot :is(th, td) { border-top: 1px solid var(--gold); border-bottom: 0; }
+.plan-shopping tfoot th { text-align: left; }
 .plan-controls { display: flex; gap: var(--space-4); margin: var(--space-2) 0; }
 .plan ul { margin: 0; padding: 0; list-style: none; }
 .plan ul ul { margin-left: 0.6em; padding-left: 0.6em; border-left: 1px solid var(--line); }
@@ -125,6 +143,7 @@
 .plan .details > * {
   padding: 1px 6px; font-size: 0.8rem; background: var(--surface-2); border-radius: var(--radius-sm);
 }
+.plan .details > .slot { display: contents; }
 .plan .count { font-variant-numeric: tabular-nums; }
 .plan .how { color: var(--muted); }
 .plan .ask {
