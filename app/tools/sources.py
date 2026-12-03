@@ -55,6 +55,14 @@ def _cost(count: int, currency: str) -> str:
     return coins(count) if currency == "Coin" else f"{count:,} {currency}"
 
 
+def reward_track_text(tracks: dict[str, list[str]]) -> str:
+    """Such as "WvW Reward Track: Gift of Battle Item". Items on many tracks, such as Shard of Glory, get no names."""
+    modes = " or ".join(sorted({m for found in tracks.values() for m in found})) or "PvP or WvW"
+    if len(tracks) > 2:
+        return f"{modes} Reward Tracks"
+    return f"{modes} Reward Track: " + " or ".join(t.removesuffix(" Reward Track") for t in tracks)
+
+
 async def currencies_by_id(gw2: GW2Client) -> dict[int, dict]:
     return await gw2.get_many("/currencies", await gw2.get_cached("/currencies", STATIC_TTL), STATIC_TTL)
 
@@ -131,8 +139,8 @@ def wallet_cost(offer: dict, units: int, currency_ids: dict[str, int]) -> Counte
 @tool()
 async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[int, int] | None = None) -> dict:
     """Find where to get items that are not crafted or bought on the Trading Post: an unfinished achievement or
-    collection that rewards them, vendor offers, and how the wiki says to get them. description is the in-game text,
-    not a source, though it sometimes names one.
+    collection that rewards them, vendor offers, PvP and WvW reward tracks, and how the wiki says to get them.
+    description is the in-game text, not a source, though it sometimes names one.
 
     Pass quantities (item id to count) to get vendor total_cost for that many and the wallet currencies needed in
     total.
@@ -144,11 +152,12 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     notes = []
     try:
         offers = await wiki.vendor_offers(ids, on_fetch)
+        tracks = await wiki.reward_tracks(ids, on_fetch)
         hints = await wiki.items(ids, on_fetch)  # cached by vendor_offers
     except WikiLimitReached, WikiUnavailable:
         # Finished batches are cached, so the next call continues from here.
-        offers, hints = {}, {}
-        notes.append("Vendors and wiki hints are missing for now. Asking again later fills them in.")
+        offers, tracks, hints = {}, {}, {}
+        notes.append("Vendors, reward tracks and wiki hints are missing for now. Asking again later fills them in.")
 
     achievement_ids, progress = await unfinished_achievements(ctx, ids)
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
@@ -182,6 +191,8 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
             ]
             if i in quantities and i not in achievement_ids:
                 needed += wallet_cost(*ranked[0], ids_by_name)
+        if i in tracks:
+            row["reward_track"] = reward_track_text(tracks[i])
         if i in hints:
             h = hints[i]
             row |= {"how": h["hint"]} if h["hint"] else {}

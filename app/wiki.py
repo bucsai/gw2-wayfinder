@@ -178,6 +178,29 @@ class WikiClient:
 
         return await self._per_id("vendor", ids, load)
 
+    async def reward_tracks(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, dict[str, list[str]]]:
+        """Return {id: {track: [game modes]}} for items from PvP and WvW reward tracks."""
+        items = await self.items(ids, on_fetch)
+
+        async def load(batch):
+            titles = {items[i]["title"]: i for i in batch if i in items}
+            if not titles:
+                return {}
+            results = await self._ask(
+                f"[[Has reward track item::{_any(titles)}]]|?Has reward track item|?Has reward track item game mode",
+                on_fetch,
+            )
+            found: dict[int, dict[str, list[str]]] = {}
+            for r in sorted(results, key=lambda r: r["fulltext"]):
+                p = r["printouts"]
+                for s in p["Has reward track item"]:
+                    if s["fulltext"] in titles:
+                        modes = found.setdefault(titles[s["fulltext"]], {}).setdefault(r["fulltext"].split("#")[0], [])
+                        modes += [m for m in p["Has reward track item game mode"] if m not in modes]
+            return found
+
+        return await self._per_id("reward_track", ids, load)
+
     async def _per_id(self, kind: str, ids, load: Callable[[list], Awaitable[dict]]) -> dict:
         """Cache semantic query results per id, forever and including misses. Returns found ids only."""
         result, missing = {}, []

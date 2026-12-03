@@ -291,6 +291,30 @@ async def test_vendor_offers_query_by_title_and_merge_vendors(wiki):
     assert route.call_count == 2
 
 
+@respx.mock
+async def test_reward_tracks_by_title_with_modes(wiki):
+    def entry(title):
+        return {"Has reward track item": [{"fulltext": title}], "Has reward track item game mode": ["WvW"]}
+
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=ITEMS),
+        httpx.Response(
+            200,
+            json=ask(
+                {
+                    "Shard Track#a": entry("Bloodstone Shard"),
+                    "Shard Track#b": entry("Bloodstone Shard") | {"Has reward track item game mode": ["PvP"]},
+                    "Other Track#a": entry("Other Item"),
+                }
+            ),
+        ),
+    ]
+    assert await wiki.reward_tracks([20797, 19677]) == {20797: {"Shard Track": ["WvW", "PvP"]}}
+    query = route.calls.last.request.url.params["query"]
+    assert query.startswith("[[Has reward track item::Bloodstone Shard||Gift of Exploration]]")
+
+
 @pytest.mark.parametrize(
     "failed",
     [
