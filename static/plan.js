@@ -155,8 +155,8 @@ function planWidget(plan) {
   };
   const shoppingTable = (heading, columns) => {
     const shop = element("table", "plan-totals plan-shopping");
-    shop.createTHead().append(cell("tr", cell("td"), ...columns.map((column) => cell("th", column))));
-    listPanel.append(element("h4", "", heading), withContent(element("div", "table"), shop));
+    shop.createTHead().append(cell("tr", element("th", "heading", heading), ...columns.map((column) => cell("th", column))));
+    listPanel.append(withContent(element("div", "table"), shop));
     return [shop.createTBody(), shop.createTFoot()];
   };
   if (tradingPost.length) {

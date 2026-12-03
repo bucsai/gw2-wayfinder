@@ -122,10 +122,8 @@
 .plan-prices button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; }
 .plan-prices button[aria-pressed="true"] { color: var(--surface); background: var(--gold); border-color: var(--gold); }
 .plan-panel { margin-top: var(--space-2); }
-.plan-panel h4 {
-  margin: var(--space-3) 0 0; font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--gold);
-}
+.plan-shopping thead th.heading { font-weight: 800; text-align: left; color: var(--gold); }
+.plan-panel .table + .table { margin-top: var(--space-3); }
 /* Both shopping tables share their column widths, so columns line up. Costs in several currencies wrap. */
 .plan-shopping { table-layout: fixed; }
 .plan-shopping :is(th, td) { white-space: normal; }
