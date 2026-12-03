@@ -442,3 +442,13 @@ async def test_rewards_index_skips_repeating_achievements(gw2):
 async def test_list_legendaries_of_a_kind(gw2):
     result = await list_legendaries(ctx_for(gw2, FakeWiki()), "Weapon")
     assert result == {"legendaries": [{"name": "Aurene's Scale", "type": "Shield", "id": 96028}]}
+
+
+@respx.mock
+async def test_plan_uses_a_known_source_of_an_item_to_get(gw2, monkeypatch):
+    monkeypatch.setattr("app.tools.legendary.SOURCES", {6: "World Completion: Central Tyria"})
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["World Completion: Central Tyria"]

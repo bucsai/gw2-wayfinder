@@ -43,6 +43,7 @@ GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 COIN = 1  # currency id of gold, silver and copper
 MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}"}
+SOURCES = {19677: "World Completion: Central Tyria"}  # items to get that the wiki data has no source for
 CHANCE_NOTE = (
     "Some Mystic Forge steps give their output only by chance, such as Mystic Clovers. Their ingredient counts and "
     "costs are averages."
@@ -334,6 +335,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             if s.recipe:
                 how = HOW[s.action].format(s.recipe["source"])
                 return n["currencies"].copy(), f"{how}, by chance" if _by_chance(s.recipe) else how
+            if id_ in SOURCES:
+                return cost, SOURCES[id_]
             if id_ in achievement_ids:
                 return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
             if id_ in vendor_offer:
