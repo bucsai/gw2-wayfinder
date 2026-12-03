@@ -126,6 +126,12 @@
   margin: var(--space-3) 0 0; font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase;
   color: var(--gold);
 }
+/* Both shopping tables share their column widths, so columns line up. Costs in several currencies wrap. */
+.plan-shopping { table-layout: fixed; }
+.plan-shopping :is(th, td) { white-space: normal; }
+.plan-shopping thead :nth-child(1) { width: 40%; }
+.plan-shopping thead :nth-child(2) { width: 12%; }
+.plan-shopping thead :nth-child(3) { width: 20%; }
 .plan-shopping tbody th { color: inherit; }
 .plan-shopping .count { margin-left: var(--space-1); font-size: 0.8rem; color: var(--muted); }
 .plan-shopping tfoot :is(th, td) { border-top: 1px solid var(--gold); border-bottom: 0; }

@@ -149,7 +149,7 @@ function planWidget(plan) {
   // tables with items show.
   const { trading_post: tradingPost, vendors } = shopping;
   const itemName = (item) => {
-    const name = element("th", "with-icon");
+    const name = element("th");
     name.append(icon("item", item.id, ""), " ", item.name, " ", element("span", "count", `${item.have}/${item.need}`));
     return name;
   };
