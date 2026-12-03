@@ -276,6 +276,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         )
 
     rows: list[dict] = []  # for the model
+    vendor_items: dict[int, dict] = {}  # for the shopping list, added up over the places of each item
 
     def build(n: dict, level: int) -> tuple[dict, dict[str, Counter[int]]]:
         """The widget's node for a step, with its cost including its parts, by price mode."""
@@ -283,6 +284,12 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         costs, how = {}, ""
         for mode in MODES:
             costs[mode], how = own_cost(n, need - owned, mode)
+        if how.startswith("Vendor: "):
+            s = plan.steps[id_]
+            item = {"id": id_, "name": names.get(id_, str(id_)), "have": s.have, "need": s.need}
+            item = vendor_items.setdefault(id_, item | {"count": 0, "vendor": how.removeprefix("Vendor: "), "cost": {}})
+            item["count"] += need - owned
+            item["cost"] = dict(Counter(item["cost"]) + costs["instant"])
         row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
         row |= {"missing": need - owned, "how": how}
         rows.append(row)
@@ -310,14 +317,15 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int) -> dict | ToolRetu
         return totals
 
     totals = {mode: totals_for(total[mode]) for mode in MODES}
-    # Every Trading Post item once, in tree order, with its count over all steps.
-    shopping = [
+    # Every item to buy once, in tree order, with its count over all steps.
+    trading_post = [
         {"id": i, "name": names.get(i, str(i)), "have": plan.steps[i].have, "need": plan.steps[i].need}
         | {"count": missing[i]}
         | {mode: unit_price(i, mode) for mode in MODES}
         for i in dict.fromkeys(r["id"] for r in rows)
         if i in to_buy
     ]
+    shopping = {"trading_post": trading_post, "vendors": list(vendor_items.values())}
 
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": rows}
     result["totals"] = [

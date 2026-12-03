@@ -184,10 +184,14 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     assert [p["name"] for p in tree["parts"][0]["parts"]] == ["Ingot", "Shard"]
     assert plan["totals"]["instant"][1] == {"id": 2, "name": "Karma", "need": 100, "have": 40, "missing": 60}
     assert plan["totals"]["order"][0] == {"id": 1, "name": "Gold", "need": 550, "have": 0, "missing": 550}
-    assert plan["shopping"] == [
+    # 8s on the Trading Post and 1s 50c at the vendor make the 9s 50c of gold in the totals.
+    assert plan["shopping"]["trading_post"] == [
         {"id": 5, "name": "Ingot", "have": 4, "need": 10, "count": 6, "instant": 100, "order": 50},
         {"id": 3, "name": "Precursor", "have": 0, "need": 1, "count": 1, "instant": 100, "order": 50},
         {"id": 4, "name": "Ore", "have": 1, "need": 2, "count": 1, "instant": 100, "order": 50},
+    ]
+    assert plan["shopping"]["vendors"] == [
+        {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}},
     ]
 
 

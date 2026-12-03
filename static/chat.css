@@ -122,6 +122,10 @@
 .plan-prices button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; }
 .plan-prices button[aria-pressed="true"] { color: var(--surface); background: var(--gold); border-color: var(--gold); }
 .plan-panel { margin-top: var(--space-2); }
+.plan-panel h4 {
+  margin: var(--space-3) 0 0; font: 600 var(--text-xs) var(--display); letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--gold);
+}
 .plan-shopping tbody th { color: inherit; }
 .plan-shopping .count { margin-left: var(--space-1); font-size: 0.8rem; color: var(--muted); }
 .plan-shopping tfoot :is(th, td) { border-top: 1px solid var(--gold); border-bottom: 0; }

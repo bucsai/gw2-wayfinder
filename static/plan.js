@@ -145,26 +145,40 @@ function planWidget(plan) {
   };
   stepsPanel.append(withContent(element("ul", "plan-tree"), step(tree)));
 
-  // Every Trading Post item once, with its count over all steps.
-  if (shopping.length) {
+  // Every item to buy once, with its count over all steps, in a table each for the Trading Post and vendors. Only
+  // tables with items show.
+  const { trading_post: tradingPost, vendors } = shopping;
+  const itemName = (item) => {
+    const name = element("th", "with-icon");
+    name.append(icon("item", item.id, ""), " ", item.name, " ", element("span", "count", `${item.have}/${item.need}`));
+    return name;
+  };
+  const shoppingTable = (heading, columns) => {
     const shop = element("table", "plan-totals plan-shopping");
-    shop.createTHead().append(cell("tr", cell("td"), cell("th", "Buy"), cell("th", "Each"), cell("th", "Total")));
-    const rows = shop.createTBody();
-    const sum = shop.createTFoot();
+    shop.createTHead().append(cell("tr", cell("td"), ...columns.map((column) => cell("th", column))));
+    listPanel.append(element("h4", "", heading), withContent(element("div", "table"), shop));
+    return [shop.createTBody(), shop.createTFoot()];
+  };
+  if (tradingPost.length) {
+    const [rows, sum] = shoppingTable("Trading Post", ["Buy", "Each", "Total"]);
     repaints.push(() => {
-      rows.replaceChildren(...shopping.map((item) => {
-        const name = element("th", "with-icon");
-        name.append(icon("item", item.id, ""), " ", item.name, " ", element("span", "count", `${item.have}/${item.need}`));
-        return cell("tr", name, cell("td", item.count.toLocaleString()), cell("td", gold(item[mode])),
-          cell("td", gold(item[mode] * item.count)));
-      }));
-      const total = shopping.reduce((all, item) => all + item[mode] * item.count, 0);
+      rows.replaceChildren(...tradingPost.map((item) => cell("tr", itemName(item), cell("td", item.count.toLocaleString()),
+        cell("td", gold(item[mode])), cell("td", gold(item[mode] * item.count)))));
+      const total = tradingPost.reduce((all, item) => all + item[mode] * item.count, 0);
       sum.replaceChildren(cell("tr", cell("th", "Total"), cell("td"), cell("td"), cell("td", gold(total))));
     });
-    listPanel.append(withContent(element("div", "table"), shop));
-  } else {
-    listPanel.append(element("p", "note", "Nothing left to buy on the Trading Post."));
   }
+  if (vendors.length) {
+    const [rows, sum] = shoppingTable("Vendors", ["Buy", "Vendor", "Cost"]);
+    rows.append(...vendors.map((item) => cell("tr", itemName(item), cell("td", item.count.toLocaleString()),
+      cell("td", item.vendor), cell("td", cost(item.cost, currencyNames)))));
+    const total = {};
+    for (const item of vendors) {
+      for (const [id, count] of Object.entries(item.cost)) total[id] = (total[id] ?? 0) + count;
+    }
+    sum.append(cell("tr", cell("th", "Total"), cell("td"), cell("td"), cell("td", cost(total, currencyNames))));
+  }
+  if (!tradingPost.length && !vendors.length) listPanel.append(element("p", "note", "Nothing left to buy."));
 
   priceButtons[0].click();
   for (const note of plan.notes ?? []) section.append(element("p", "note", note));
