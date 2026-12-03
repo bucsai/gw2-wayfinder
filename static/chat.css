@@ -129,8 +129,6 @@
 .plan-shopping thead :nth-child(2) { width: 22%; }
 .plan-shopping tbody th { color: inherit; }
 .plan-shopping .count { margin-left: var(--space-1); font-size: 0.8rem; color: var(--muted); }
-.plan-shopping tfoot :is(th, td) { border-top: 1px solid var(--gold); border-bottom: 0; }
-.plan-shopping tfoot th { text-align: left; }
 .plan-controls { display: flex; gap: var(--space-4); margin: var(--space-2) 0; }
 .plan ul { margin: 0; padding: 0; list-style: none; }
 .plan ul ul { margin-left: 0.6em; padding-left: 0.6em; border-left: 1px solid var(--line); }

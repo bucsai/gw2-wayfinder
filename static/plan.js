@@ -154,24 +154,16 @@ function planWidget(plan) {
     const shop = element("table", "plan-totals plan-shopping");
     shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
     const rows = shop.createTBody();
-    const sum = shop.createTFoot();
     const row = (item, from, itemCost) => {
       const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
         element("span", "count", `${item.have}/${item.need}`));
       return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)));
     };
-    repaints.push(() => {
-      const costs = [
-        ...vendors.map((item) => [item, item.vendor, item.cost]),
-        ...tradingPost.map((item) => [item, "Trading Post", { 1: item[mode] * item.count }]),
-      ];
-      rows.replaceChildren(...costs.map((args) => row(...args)));
-      const total = {};
-      for (const [, , itemCost] of costs) {
-        for (const [id, count] of Object.entries(itemCost)) total[id] = (total[id] ?? 0) + count;
-      }
-      sum.replaceChildren(cell("tr", cell("th", "Total"), cell("td"), cell("td", cost(total, currencyNames))));
-    });
+    // The totals above give the sum.
+    repaints.push(() => rows.replaceChildren(
+      ...vendors.map((item) => row(item, item.vendor, item.cost)),
+      ...tradingPost.map((item) => row(item, "Trading Post", { 1: item[mode] * item.count })),
+    ));
     listPanel.append(withContent(element("div", "table"), shop));
   } else {
     listPanel.append(element("p", "note", "Nothing left to buy."));
