@@ -276,7 +276,5 @@
   .answer td { white-space: nowrap; }
   .plan { padding: var(--space-3); }
   .plan-totals :is(th, td) { padding: 6px; }
-  /* Missing says what matters, so Have makes room for it. */
-  .plan-totals .have { display: none; }
   .plan-totals :is(th, td, .coins) { white-space: normal; }
 }

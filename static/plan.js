@@ -60,16 +60,14 @@ function planWidget(plan) {
   return section;
 }
 
-// What the plan costs. With the wallet, also what the player has and what is still missing.
+// What the plan costs. With the wallet, also what is still missing.
 function totalsTable(totals) {
   const table = element("table", "plan-totals");
   const known = totals.some((c) => c.have !== undefined);
   const value = (c, count) => (c.id === 1 ? gold(count) : amount(count, c.id, c.name));
-  const have = (c) => Object.assign(c, { className: "have" });
-  if (known) table.createTHead().append(cell("tr", cell("td"), have(cell("th", "Have")), cell("th", "Need"), cell("th", "Missing")));
+  if (known) table.createTHead().append(cell("tr", cell("td"), cell("th", "Need"), cell("th", "Missing")));
   table.createTBody().append(...totals.map((c) => {
     const row = cell("tr", cell("th", c.name));
-    if (known) row.append(have(cell("td", value(c, c.have))));
     row.append(cell("td", value(c, c.need)));
     if (known) {
       const missing = c.missing ? cell("td", "−", value(c, c.missing)) : cell("td", "✓");
