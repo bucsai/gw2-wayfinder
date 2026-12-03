@@ -365,3 +365,30 @@ async def test_search_keeps_an_exact_title_match(wiki):
     route = respx.get(API_URL).respond(200, json=search(["Zap", "Bolt"], suggestion="map"))
     assert [r["title"] for r in await wiki.search("zap")] == ["Zap", "Bolt"]
     assert route.call_count == 1
+
+
+@respx.mock
+async def test_legendaries_are_listed_once_and_cached(wiki):
+    def item(id_, kind, type_):
+        return {"Has game id": [id_], "Has equipment supertype": [{"fulltext": kind}], "Has item type": [type_]}
+
+    route = respx.get(API_URL).respond(
+        200,
+        json=ask(
+            {
+                "Bolt": item(30699, "Weapon", "Sword"),
+                "Aurene's Scale": item(96028, "Weapon", "Shield"),
+                "No Id": {"Has game id": [], "Has equipment supertype": [{"fulltext": "Armor"}], "Has item type": []},
+            }
+        ),
+    )
+    found = await wiki.legendaries()
+    assert found == [
+        {"name": "Aurene's Scale", "id": 96028, "kind": "Weapon", "type": "Shield"},
+        {"name": "Bolt", "id": 30699, "kind": "Weapon", "type": "Sword"},
+    ]
+    assert await wiki.legendaries() == found
+    assert route.call_count == 1
+    assert (
+        "[[Has equipment supertype::Weapon||Armor||Trinket||Back item]]" in route.calls.last.request.url.params["query"]
+    )

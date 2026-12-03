@@ -26,6 +26,7 @@ MIN_INTERVAL = 1.0
 ASK_BATCH = 10  # ids per semantic query; the wiki refuses about 20 or more as too large
 ASK_LIMIT = 500  # results per request
 MAX_HINT_CHARS = 300
+LEGENDARY_KINDS = ("Weapon", "Armor", "Trinket", "Back item")  # wiki equipment supertypes, without relics
 HINT_PROPERTIES = ("Has collection hint", "Has game description")
 DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
 
@@ -199,6 +200,26 @@ class WikiClient:
             return found
 
         return await self._per_id("reward_track", ids, load)
+
+    async def legendaries(self, on_fetch: Callable[[], None] | None = None) -> list[dict]:
+        """Return [{name, id, kind, type}] for current legendary weapons, armor, trinkets and back items. kind is
+        Weapon, Armor, Trinket or Back item, type such as Shield or Helm."""
+
+        async def load():
+            results = await self._ask(
+                f"[[Has item rarity::Legendary]][[Has equipment supertype::{_any(LEGENDARY_KINDS)}]]"
+                "[[Is historical::f]]|?Has game id|?Has equipment supertype|?Has item type",
+                on_fetch,
+            )
+            return [
+                {"name": r["fulltext"], "id": p["Has game id"][0]}
+                | {"kind": p["Has equipment supertype"][0]["fulltext"], "type": (p["Has item type"] or [""])[0]}
+                for r in sorted(results, key=lambda r: r["fulltext"])
+                if (p := r["printouts"])["Has game id"] and p["Has equipment supertype"]
+            ]
+
+        # _ask counts its own fetches.
+        return await self._cached("wiki:legendaries", load, None)
 
     async def _per_id(self, kind: str, ids, load: Callable[[list], Awaitable[dict]]) -> dict:
         """Cache semantic query results per id, forever and including misses. Returns found ids only."""
