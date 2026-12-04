@@ -24,9 +24,9 @@ The full privacy notice is at [gw2wayfinder.com/privacy.html](https://gw2wayfind
 
 ```mermaid
 flowchart LR
-    Browser <-- "key + message<br>answer with real names" --> Tunnel
+    Browser <-- "key + message<br>answer with real names" --> Tunnel[cloudflared]
+    Tunnel <-- HTTP --> App
     subgraph Docker
-        Tunnel[cloudflared] <-- HTTP --> App
         App --- Cache[(SQLite cache<br>public data only)]
         App --- Transcripts[(SQLite transcripts<br>opt-in, 30 days)]
         Transcripts -. reads .- Review[Datasette]:::optional
@@ -76,28 +76,53 @@ Copy `.env.example` to `.env` and fill in the keys. `.env` holds only secrets; t
 | --- | --- | --- |
 | `ANTHROPIC_API_KEY` | `.env` | Anthropic API key |
 | `USER_ID_SECRET` | `.env` | Random secret for user IDs, such as the output of `uv run python -c "import secrets; print(secrets.token_hex(32))"`. Changing it hides existing kept chats from their users. |
-| `CLOUDFLARE_TUNNEL_TOKEN` | `.env` | Cloudflare Tunnel token, `public` profile only |
 | `GW2_TEST_API_KEY` | `.env` | GW2 API key for the live tests |
 | `WAYFINDER_MODEL` | default `anthropic:claude-haiku-5-5` | Pydantic AI model name |
 | `WAYFINDER_DATA_DIR` | Dockerfile: `/data` | Directory of the SQLite cache and transcripts |
 
-### Modes
+### Running locally
 
-The app always runs. Compose profiles add services to it and can be combined, such as `--profile public --profile debug`. Stop with the same profiles, such as `docker compose --profile public down`; a plain `down` leaves the profile's containers running.
-
-| Profile | Start | What runs | Open |
-| --- | --- | --- | --- |
-| none | `docker compose up --build --watch` | App. `--watch` rebuilds it on code changes. | http://127.0.0.1:8000 |
-| `public` | `docker compose --profile public up -d --build` | Exposes the app through the Cloudflare Tunnel. | https://gw2wayfinder.com |
-| `debug` | `docker compose --profile debug up -d --build` | [Datasette](https://datasette.io) over the transcripts. Use it only while reviewing. | http://127.0.0.1:8001 |
-
-- The data volume holds the cache and transcripts. `down -v` deletes it.
-- The `public` profile needs a Cloudflare Tunnel: put its token in `.env` and route the public hostname to `http://app:8000`.
-- Datasette has facets for rating, error, model and tools, and two saved queries: newest answers (filter by rating or text) and one chat in order. It runs on its own network, out of the tunnel's reach. On a remote host, use `ssh -L 8001:127.0.0.1:8001 <host>`.
-- The volume is writable for Datasette only so SQLite can create its WAL index; Datasette reads with read-only connections and has no write plugins.
+`docker compose up --build --watch` starts the app at http://127.0.0.1:8000 and rebuilds it on code changes. The data volume holds the cache and transcripts. `docker compose down -v` deletes it.
 
 > [!IMPORTANT]
 > Run a single uvicorn worker. Chats and usage limits live in process memory, so extra workers or replicas would each have their own copy: chats would get lost between requests and the limits would multiply.
+
+### Deploying
+
+The site runs on an arm64 VM with Docker, behind a Cloudflare Tunnel run by the host's `cloudflared`. There are no open ports: the tunnel routes the site to `http://localhost:8000` and `ssh.<your-domain>` to `ssh://localhost:22`, protected by Cloudflare Access.
+
+```mermaid
+flowchart LR
+    Main[Push to main] --> Image[Image workflow<br>build and push to GHCR]
+    Image --> Deploy[Deploy workflow]
+    Deploy -- "SSH through Cloudflare Access" --> Script[deploy.sh on the VM<br>pull and restart the app]
+```
+
+- [image.yml](.github/workflows/image.yml) builds `linux/arm64` when the app changes on main and pushes `ghcr.io/bucsai/gw2-wayfinder` as `sha-<commit>` and `latest`.
+- [deploy.yml](.github/workflows/deploy.yml) then deploys that `sha-` tag. To roll back, run it by hand with an older tag.
+- [deploy.sh](deploy/deploy.sh) is the only command the deploy key can run. It pulls the tag, restarts the app, waits until it is healthy and removes unused images of the app.
+
+One-time setup:
+
+1. Copy [deploy/](deploy) to the VM, make the script executable and add a `.env` with `ANTHROPIC_API_KEY` and `USER_ID_SECRET`. Copy later changes to these files the same way; deploys only change the image.
+   ```sh
+   ssh <host> mkdir -p apps/wayfinder
+   scp -r deploy/compose.yaml deploy/deploy.sh deploy/review <host>:apps/wayfinder/
+   ssh <host> chmod +x apps/wayfinder/deploy.sh
+   ```
+2. Create an SSH key for deploys and add it to `~/.ssh/authorized_keys` on the VM, limited to the script:
+   ```
+   command="/home/ubuntu/apps/wayfinder/deploy.sh",restrict ssh-ed25519 AAAA... wayfinder-deploy
+   ```
+3. In Cloudflare Zero Trust, create a service token and add a Service Auth policy for it to the SSH Access application.
+4. In GitHub, create a `production` environment that allows only `main`, with:
+   - secrets `DEPLOY_SSH_KEY` (the private key), `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`
+   - variables `DEPLOY_HOST` (`ssh.<your-domain>`) and `DEPLOY_KNOWN_HOSTS` (the VM's line from `ssh-keygen -F ssh.<your-domain>`)
+
+To review transcripts, start [Datasette](https://datasette.io) on the VM with `docker compose --profile debug up -d datasette` in `~/apps/wayfinder`, open it through `ssh -L 8001:127.0.0.1:8001 <host>` at http://127.0.0.1:8001, and stop it afterwards with `docker compose stop datasette`.
+
+- Datasette has facets for rating, error, model and tools, and two saved queries: newest answers (filter by rating or text) and one chat in order. It listens on 127.0.0.1 only and has no tunnel route.
+- The volume is writable for Datasette only so SQLite can create its WAL index; Datasette reads with read-only connections and has no write plugins.
 
 ### Checks
 
