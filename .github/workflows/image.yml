@@ -1,16 +1,8 @@
 name: Image
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - app/**
-      - static/**
-      - pyproject.toml
-      - uv.lock
-      - Dockerfile
-      - .dockerignore
-      - .github/workflows/image.yml
+  # Called by CI after check passes on main.
+  workflow_call:
   workflow_dispatch:
 
 permissions:

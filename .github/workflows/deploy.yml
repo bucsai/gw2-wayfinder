@@ -1,10 +1,8 @@
 name: Deploy
 
 on:
-  workflow_run:
-    workflows: [Image]
-    types: [completed]
-    branches: [main]
+  # Called by CI after the image build.
+  workflow_call:
   workflow_dispatch:
     inputs:
       tag:
@@ -13,13 +11,11 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: deploy
-
 jobs:
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
+    concurrency:
+      group: deploy
     environment: production
     steps:
       - name: Install cloudflared
@@ -29,7 +25,6 @@ jobs:
       - name: Deploy
         env:
           TAG: ${{ inputs.tag }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_KNOWN_HOSTS: ${{ vars.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -37,8 +32,8 @@ jobs:
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
-          # After an Image run, deploy the tag it pushed.
-          tag=${TAG:-sha-${HEAD_SHA::7}}
+          # Called by CI, deploy the tag the image job pushed.
+          tag=${TAG:-sha-${GITHUB_SHA::7}}
           mkdir -p ~/.ssh
           echo "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy

@@ -44,13 +44,13 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 
 - Local run is Docker only: `docker compose up --build --watch` (rebuilds on code changes).
 - uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
-- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. CI runs it in the `live` job (not required) with the `GW2_TEST_API_KEY` repo secret.
+- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. CI runs it in the `check` job with the `GW2_TEST_API_KEY` repo secret, so a GW2 API outage blocks merges and deploys.
 - `.env` holds secrets only (`ANTHROPIC_API_KEY`, `USER_ID_SECRET`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
 - Limits in `app/sessions.py` and `app/tools/__init__.py` are at their targets. Revisit only based on real use.
 
 ## Deployment
 
-- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). Main pushes that change the app build the image (`image.yml`), then `deploy.yml` runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
+- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). On main pushes that change the app, CI calls `image.yml` after `check` passes, then `deploy.yml`, which runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
 - Datasette over prod transcripts: `docker compose --profile debug up -d datasette` on the VM, only while reviewing, then stop it.
 - Cloudflare (dashboard managed): the VM's host cloudflared runs the tunnel. It routes apex and www to `localhost:8000` and `ssh.<domain>` to SSH behind Access. www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
 - ArenaNet notice lives in the site footer and the README Legal section. No "unofficial fansite" in title or h1.

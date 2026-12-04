@@ -12,6 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      image: ${{ steps.filter.outputs.image }}
     steps:
       - uses: actions/checkout@v7
       - id: filter
@@ -26,7 +27,18 @@ jobs:
               - pyproject.toml
               - uv.lock
               - .python-version
-              - .github/workflows/ci.yml
+              - Dockerfile
+              - .dockerignore
+              - .github/workflows/*.yml
+            # A subset of code, so check runs before every image build.
+            image:
+              - app/**
+              - static/**
+              - pyproject.toml
+              - uv.lock
+              - Dockerfile
+              - .dockerignore
+              - .github/workflows/image.yml
 
   check:
     needs: changes
@@ -40,16 +52,21 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest --cov
-
-  # Not a required check, so a GW2 API outage doesn't block merges. --tb=no -rN keep account data out of the public logs.
-  live:
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    env:
-      GW2_TEST_API_KEY: ${{ secrets.GW2_TEST_API_KEY }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.3.3
-      - run: uv sync --frozen
+      # The app needs the GW2 API, so a failing live test stops the deploy too.
+      # --tb=no -rN keep account data out of the public logs.
       - run: uv run pytest -v --tb=no -rN tests/test_live.py
+        env:
+          GW2_TEST_API_KEY: ${{ secrets.GW2_TEST_API_KEY }}
+
+  image:
+    needs: [changes, check]
+    if: github.event_name == 'push' && needs.changes.outputs.image == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+
+  deploy:
+    needs: image
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit

@@ -82,7 +82,7 @@ uv run pyright                               # type check
 
 ### Deploying
 
-The site runs on an arm64 VM behind a Cloudflare Tunnel, with no open ports. When the app changes on main, [image.yml](.github/workflows/image.yml) pushes `ghcr.io/bucsai/gw2-wayfinder` as `sha-<commit>` and `latest`, and [deploy.yml](.github/workflows/deploy.yml) deploys it over SSH through Cloudflare Access. To roll back, run `deploy.yml` with an older tag. Setup and transcript review are in [deploy/README.md](deploy/README.md).
+The site runs on an arm64 VM behind a Cloudflare Tunnel, with no open ports. When the app changes on main and the checks pass, including the live tests, [image.yml](.github/workflows/image.yml) pushes `ghcr.io/bucsai/gw2-wayfinder` as `sha-<commit>` and `latest`, and [deploy.yml](.github/workflows/deploy.yml) deploys it over SSH through Cloudflare Access. To roll back, run `deploy.yml` with an older tag. Setup and transcript review are in [deploy/README.md](deploy/README.md).
 
 ## Legal
 
