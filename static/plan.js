@@ -158,11 +158,11 @@ function shoppingList(shopping, currencyNames) {
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
-  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost"), cell("td")));
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "Cost"), cell("th", "From"), cell("td")));
   const row = (item, from, itemCost, items = [], ask = "") => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
       element("span", "count", `${item.have}/${item.need}`));
-    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames, items)), cell("td", ask));
+    return cell("tr", name, cell("td", cost(itemCost, currencyNames, items)), cell("td", from), cell("td", ask));
   };
   shop.createTBody().append(
     ...vendors.map((item) => row(item, item.vendor, item.cost, item.items, wikiLink(item.vendor))),
