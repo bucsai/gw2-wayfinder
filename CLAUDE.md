@@ -1,6 +1,6 @@
 # GW2 Wayfinder
 
-Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API and GW2 Wiki tools. FastAPI backend, plain HTML/JS frontend, SQLite cache, one Docker image behind a Cloudflare Tunnel. Live at gw2wayfinder.com, deployed from main.
+Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API and GW2 Wiki tools. FastAPI backend, plain HTML/JS frontend, SQLite cache, one Docker image on an OCI arm64 VM behind a Cloudflare Tunnel. Live at gw2wayfinder.com, deployed from main by Actions.
 
 > [!NOTE]
 > Hooks in [.claude/settings.json](.claude/settings.json) enforce part of these rules: [guard.py](.claude/hooks/guard.py) blocks `.env` reads and non-conventional commits and asks before git and gh commands that delete or discard things; [checks_before_push.py](.claude/hooks/checks_before_push.py) runs the CI checks before every push.
@@ -42,17 +42,16 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 
 ## Running and checks
 
-- Local run is Docker only. The app always runs; profiles add services and can be combined. `down` needs the profiles too.
-  - none: `docker compose up --build --watch` (rebuilds on code changes)
-  - public: `docker compose --profile public up -d --build` (adds the tunnel)
-  - debug: `docker compose --profile debug up -d --build` (adds Datasette over transcripts at 127.0.0.1:8001; only while reviewing)
+- Local run is Docker only: `docker compose up --build --watch` (rebuilds on code changes).
 - uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
 - Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger.
-- `.env` holds secrets only (`ANTHROPIC_API_KEY`, `USER_ID_SECRET`, `CLOUDFLARE_TUNNEL_TOKEN`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
+- `.env` holds secrets only (`ANTHROPIC_API_KEY`, `USER_ID_SECRET`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
 - Limits in `app/sessions.py` and `app/tools/__init__.py` are at their targets. Revisit only based on real use.
 
 ## Deployment
 
-- Cloudflare (dashboard managed): tunnel routes apex and www to `app:8000`, www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
+- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). Main pushes that change the app build the image (`image.yml`), then `deploy.yml` runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
+- Datasette over prod transcripts: `docker compose --profile debug up -d datasette` on the VM, only while reviewing, then stop it.
+- Cloudflare (dashboard managed): the VM's host cloudflared runs the tunnel. It routes apex and www to `localhost:8000` and `ssh.<domain>` to SSH behind Access. www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
 - ArenaNet notice lives in the site footer and the README Legal section. No "unofficial fansite" in title or h1.
 - Privacy contact is GitHub issues.
