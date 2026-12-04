@@ -159,13 +159,13 @@ function shoppingList(shopping, currencyNames) {
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
   shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost"), cell("td")));
-  const row = (item, from, itemCost, ask = "") => {
+  const row = (item, from, itemCost, items = [], ask = "") => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
       element("span", "count", `${item.have}/${item.need}`));
-    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)), cell("td", ask));
+    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames, items)), cell("td", ask));
   };
   shop.createTBody().append(
-    ...vendors.map((item) => row(item, item.vendor, item.cost, askButton("Ask where to find this vendor",
+    ...vendors.map((item) => row(item, item.vendor, item.cost, item.items, askButton("Ask where to find this vendor",
       `Where do I buy ${item.count} ${item.name} from ${item.vendor}?`))),
     ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
   );
@@ -224,12 +224,16 @@ function amount(count, id, name) {
   return span;
 }
 
-// A step's cost by currency id: coins first, then other currencies.
-function cost(byCurrency, names) {
+// A step's cost by currency id: coins first, then other currencies, then the items a vendor wants, if any.
+function cost(byCurrency, names, items = []) {
   const span = element("span", "cost");
-  for (const [id, count] of Object.entries(byCurrency)) {
-    if (span.childNodes.length) span.append(" ");
-    span.append(id === "1" ? gold(count) : amount(count, id, names[id]));
+  const add = (part) => span.append(span.childNodes.length ? " " : "", part);
+  for (const [id, count] of Object.entries(byCurrency)) add(id === "1" ? gold(count) : amount(count, id, names[id]));
+  for (const item of items) {
+    const part = withContent(element("span", "with-icon"), `${item.count.toLocaleString()} `,
+      icon("item", item.id, item.name));
+    part.title = item.name;
+    add(part);
   }
   return span;
 }
