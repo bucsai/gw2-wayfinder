@@ -173,12 +173,11 @@ function shoppingList(shopping, currencyNames) {
 
 // Vendor names are wiki page titles, such as Dungeon Armor and Weapons/Crucible of Eternity.
 function wikiLink(title) {
-  const link = element("a", "wiki");
+  const link = element("a", "ask", "Wiki");
   link.href = `https://wiki.guildwars2.com/wiki/${encodeURIComponent(title.replaceAll(" ", "_")).replaceAll("%2F", "/")}`;
   link.target = "_blank";
   link.rel = "noopener";
   link.title = `${title} on the wiki`;
-  link.setAttribute("aria-label", link.title);
   return link;
 }
 

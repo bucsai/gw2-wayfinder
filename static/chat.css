@@ -150,17 +150,12 @@
 }
 .plan .count { font-variant-numeric: tabular-nums; }
 .plan .how { color: var(--muted); }
+/* Ask buttons, and Wiki links that look the same. */
 .plan .ask {
   flex: none; margin-top: 0.15em; padding: 1px var(--space-2); font-size: var(--text-xs); color: var(--gold);
-  border: 1px solid var(--line); border-radius: var(--radius-sm);
+  text-decoration: none; border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
 .plan .ask:hover { border-color: var(--gold); }
-/* An open book, in the color of the text around it. */
-.plan .wiki {
-  display: inline-block; width: 1.2em; height: 1.2em; vertical-align: middle; color: var(--gold);
-  background: currentColor; mask: url("/wiki.svg") center / contain no-repeat;
-}
-.plan .wiki:hover { color: var(--gold-hi); }
 
 /* app.js wraps tables, so wide ones scroll inside the card. */
 .table { margin: var(--space-3) 0; overflow-x: auto; }
