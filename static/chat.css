@@ -125,7 +125,7 @@
 /* Costs in several currencies wrap. */
 .plan-shopping { table-layout: fixed; }
 .plan-shopping :is(th, td) { white-space: normal; }
-.plan-shopping thead :nth-child(1) { width: 50%; text-align: left; }
+.plan-shopping thead :nth-child(1) { width: 40%; text-align: left; }
 .plan-shopping thead :nth-child(2) { width: 22%; }
 .plan-shopping thead :nth-child(4) { width: 4.5em; padding-left: 0; }
 .plan-shopping tbody td:last-child { padding-left: 0; }
