@@ -40,3 +40,16 @@ jobs:
       - run: uv run ruff format --check
       - run: uv run pyright
       - run: uv run pytest --cov
+
+  # Not a required check, so a GW2 API outage doesn't block merges. --tb=no -rN keep account data out of the public logs.
+  live:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GW2_TEST_API_KEY: ${{ secrets.GW2_TEST_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --frozen
+      - run: uv run pytest -v --tb=no -rN tests/test_live.py
