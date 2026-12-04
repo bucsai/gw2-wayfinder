@@ -158,16 +158,16 @@ function shoppingList(shopping, currencyNames) {
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
-  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
-  const row = (item, itemCost, ...from) => {
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost"), cell("td")));
+  const row = (item, from, itemCost, ask = "") => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
       element("span", "count", `${item.have}/${item.need}`));
-    return cell("tr", name, cell("td", ...from), cell("td", cost(itemCost, currencyNames)));
+    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)), cell("td", ask));
   };
   shop.createTBody().append(
-    ...vendors.map((item) => row(item, item.cost, item.vendor, " ", askButton("Ask where to find this vendor",
+    ...vendors.map((item) => row(item, item.vendor, item.cost, askButton("Ask where to find this vendor",
       `Where do I buy ${item.count} ${item.name} from ${item.vendor}?`))),
-    ...tradingPost.map((item) => row(item, { 1: item.price * item.count }, "Trading Post")),
+    ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
   );
   return withContent(element("div", "table"), shop);
 }
