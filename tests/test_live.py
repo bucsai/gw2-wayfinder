@@ -6,9 +6,12 @@ Failure messages never include account data.
 
 import json
 import os
+from types import SimpleNamespace
+from typing import Any
 
 import httpx
 import pytest
+from pydantic_ai import ToolReturn
 from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
@@ -18,6 +21,7 @@ from app.config import USER_AGENT
 from app.gw2 import GW2Client
 from app.sessions import load_session
 from app.tools import Deps
+from app.tools.legendary import plan_legendary
 from app.wiki import WikiClient
 
 KEY = os.environ.get("GW2_TEST_API_KEY", "").strip()
@@ -34,7 +38,7 @@ ARGS = {
     "get_specializations": {"ids": [75]},
     "get_skills": {"ids": [5503]},
 }
-SKIP = {"wiki_search", "wiki_page", "item_sources"}  # keep wiki traffic out of tests
+SKIP = {"wiki_search", "wiki_page", "item_sources", "load_capability"}  # no wiki traffic; the planner has its own test
 
 
 async def test_all_tools_with_real_key():
@@ -74,6 +78,36 @@ async def test_all_tools_with_real_key():
     real_names = [r.lower() for r in session.pseudo.to_real.values()]
     leaked = [n for n in real_names if n in "".join(seen).lower()]
     assert not leaked, f"{len(leaked)} real name(s) reached the model"
+
+
+class NoWiki:
+    """Answers every wiki lookup with nothing, so the planner test makes no wiki requests."""
+
+    async def forge_recipes(self, ids, on_fetch=None):
+        return {}
+
+    vendor_offers = reward_tracks = items = forge_recipes
+
+    async def item_ids(self, titles, on_fetch=None):
+        return {}
+
+
+async def test_plan_legendary_with_real_key():
+    item_id = 19621  # Gift of Metal: crafted and account bound, so the API recipes give a tree without the wiki
+    with Cache(":memory:") as cache:
+        async with httpx.AsyncClient(timeout=30, headers={"User-Agent": USER_AGENT}) as http:
+            gw2 = GW2Client(http, cache)
+            session = await load_session(gw2, KEY)
+            name = (await gw2.get_many("/items", [item_id], 0))[item_id]["name"]
+            ctx: Any = SimpleNamespace(deps=Deps(gw2, NoWiki(), KEY, session))  # pyright: ignore[reportArgumentType]
+            returned = await plan_legendary(ctx, item_id, name)
+
+    assert isinstance(returned, ToolReturn), f"plan_legendary returned {returned}"
+    result: Any = returned.return_value
+    widget = (returned.metadata or {})["plan"]
+    print("\nplan_legendary:", _shape(result))
+    print("widget:", _shape(widget))
+    assert len(result["steps"]) > 1, "the recipe tree was not expanded"
 
 
 def _shape(value, depth=0):
