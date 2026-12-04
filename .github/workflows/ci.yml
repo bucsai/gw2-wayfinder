@@ -6,7 +6,31 @@ on:
   pull_request:
 
 jobs:
+  # check is a required status check, so the workflow always runs and skips check
+  # instead: a skipped job passes, a missing one blocks the PR.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          filters: |
+            code:
+              - app/**
+              - static/**
+              - tests/**
+              - "**/*.py"
+              - pyproject.toml
+              - uv.lock
+              - .python-version
+              - .github/workflows/ci.yml
+
   check:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
