@@ -35,10 +35,10 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - Ask before git and gh commands that delete or discard things, such as force pushes, deleting branches or `git reset --hard`. One approval covers one action. Pushes and issue and PR changes need no approval.
 - One issue = one PR. Branch with `gh issue develop N --base main --checkout`; commits reference the issue with `Refs #N`, the PR with `Closes #N`. The maintainer merges.
 - If an issue needs several PRs, split it into sub-issues, one PR each. `gh issue develop` links the branch, and merging a linked branch's PR closes the issue regardless of `Refs`.
-- Tiny chores (typo, docs tweak) may go straight to main.
+- Tiny chores (typo, docs tweak) need no issue but still go through a PR.
 - Labels: only existing ones (default GitHub set plus `low priority`), usually one type label plus `low priority` when it applies. Label PRs like their issue. Ask before creating a label.
 - After a push, don't watch or poll CI. The maintainer reports failures.
-- Main ruleset blocks force pushes and deletion only. Head branches are auto-deleted on merge, so afterwards run `git switch main && git pull --prune`. Local branches stay. CI runs on pushes to main and on PRs.
+- Main ruleset: changes only through PRs with the `check` job passing, squash merges only, no force pushes or deletion. Head branches are auto-deleted on merge, so afterwards run `git switch main && git pull --prune`. Local branches stay. CI runs on pushes to main and on PRs.
 
 ## Running and checks
 
