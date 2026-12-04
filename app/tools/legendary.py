@@ -6,7 +6,7 @@ Owned items are taken top-down from one pool: an owned gift covers its whole sub
 
 import math
 from collections import Counter
-from collections.abc import Container
+from collections.abc import Awaitable, Callable, Container
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -35,7 +35,6 @@ from app.tools.sources import (
     reward_track_text,
     unfinished_achievements,
     wallet,
-    wallet_cost,
 )
 from app.wiki import WikiClient, WikiUnavailable
 
@@ -43,7 +42,7 @@ MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 COIN = 1  # currency id of gold, silver and copper
 MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
-HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}"}
+HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}", "vendor": "Vendor: {}"}
 SOURCES = {19677: "World Completion: Central Tyria"}  # items to get that the wiki data has no source for
 CHANCE_NOTE = (
     "Some Mystic Forge steps give their output only by chance, such as Mystic Clovers. Their ingredient counts and "
@@ -53,7 +52,7 @@ CHANCE_NOTE = (
 
 @dataclass
 class Step:
-    action: str = ""  # craft, forge, exchange, buy or get
+    action: str = ""  # craft, forge, exchange, vendor, buy or get
     recipe: dict | None = None  # {action, source, output, ingredients: [{type, id, count}]}
     need: int = 0
     have: int = 0  # taken from the pool for this step
@@ -160,6 +159,42 @@ async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: l
     return recipes
 
 
+async def _vendor_recipes(
+    gw2: GW2Client,
+    wiki: WikiClient,
+    missing: dict[int, int],
+    wallet: dict[int, int],
+    above: dict[int, set[int]],
+    on_fetch,
+) -> dict[int, dict]:
+    """The vendor offer per item, ranked by the wallet as in item_sources, as a recipe with the wallet currencies and
+    items it costs as ingredients. Offers paid with the item or an item it is a part of are skipped, since they loop.
+    Item costs whose page the wiki can't match are left out.
+    """
+    offers = await wiki.vendor_offers(list(missing), on_fetch)
+    ids_by_name = currency_ids(await currencies_by_id(gw2))
+    names = {c["currency"] for found in offers.values() for o in found for c in o["cost"]} - ids_by_name.keys()
+    item_ids = await wiki.item_ids(names, on_fetch) if names else {}
+    recipes = {}
+    for i, found in offers.items():
+        loops = above.get(i, set()) | {i}
+        usable = [o for o in found if not any(item_ids.get(c["currency"]) in loops for c in o["cost"])]
+        if not usable:
+            continue
+        offer, _ = rank_offers(usable, missing[i], wallet, ids_by_name)[0]
+        ingredients = [
+            {"type": "Currency", "id": ids_by_name[c["currency"]], "count": c["count"]}
+            if c["currency"] in ids_by_name
+            else {"type": "Item", "id": item_ids[c["currency"]], "count": c["count"]}
+            for c in offer["cost"]
+            if c["currency"] in ids_by_name or c["currency"] in item_ids
+        ]
+        # Some vendors are wiki subpages, such as Dungeon Armor and Weapons/Crucible of Eternity.
+        vendor = min(offer["vendors"], key=lambda v: "/" in v)
+        recipes[i] = {"action": "vendor", "source": vendor, "output": offer["quantity"], "ingredients": ingredients}
+    return recipes
+
+
 async def expand(
     gw2: GW2Client,
     wiki: WikiClient,
@@ -168,15 +203,20 @@ async def expand(
     on_fetch,
     mode: str = "instant",
     known: Container[int] = (),
+    wallet: dict[int, int] | None = None,
+    elsewhere: Callable[[list[int]], Awaitable[Container[int]]] | None = None,
 ) -> Plan:
     """Walk the recipe tree level by level, so each level needs one batched wiki query.
 
     The item itself is always made. Tradable parts are bought, unless the player owns something to craft them from or
-    their ingredients cost less at the mode's prices. Parts that can be neither made nor bought are left to get.
+    their ingredients cost less at the mode's prices. Parts that can be neither made nor bought are bought from a
+    vendor, with the items the vendor wants as parts, unless elsewhere returns them as gotten another way. Other parts
+    are left to get.
     A crafted part whose recipe is learned from a recipe sheet and not in known recipe ids gets the sheet as a part,
     once per plan.
     """
     plan = Plan()
+    above: dict[int, set[int]] = {}  # the items each item is a part of, to skip vendor offers that loop
     level: Counter[int] = Counter({item_id: 1})
     for depth in range(MAX_DEPTH + 1):
         ids = list(level)
@@ -191,13 +231,15 @@ async def expand(
         ingredient_prices = await gw2.get_many("/commerce/prices", ingredients, PRICE_TTL)
         below: Counter[int] = Counter()
         to_learn: dict[int, int] = {}  # recipe id -> crafted item id
+        missing_at: dict[int, int] = {}
+        to_get: list[int] = []
         for id_, need in level.items():
             step = plan.steps.setdefault(id_, Step())
             take = min(pool[id_], need)
             pool[id_] -= take
             step.need += need
             step.have += take
-            missing = need - take
+            missing_at[id_] = missing = need - take
             if not missing:
                 continue
             if not step.action:
@@ -217,13 +259,27 @@ async def expand(
                         to_learn[recipe["id"]] = id_
                 else:
                     step.action = "buy" if id_ in buyable else "get"
-            if step.recipe:
+                    if step.action == "get":
+                        to_get.append(id_)
+        if to_get and depth < MAX_DEPTH:
+            try:
+                skip = await elsewhere(to_get) if elsewhere else ()
+                missing = {i: missing_at[i] for i in to_get if i not in skip}
+                vendor = await _vendor_recipes(gw2, wiki, missing, wallet or {}, above, on_fetch) if missing else {}
+            except WikiLimitReached, WikiUnavailable:
+                vendor, plan.wiki_incomplete = {}, True
+            for i, recipe in vendor.items():
+                plan.steps[i].action, plan.steps[i].recipe = "vendor", recipe
+        for id_ in level:
+            step, missing = plan.steps[id_], missing_at[id_]
+            if missing and step.recipe:
                 # Rounded first, so that 31 / 0.31 makes 100 combines, not 101.
                 crafts = math.ceil(round(missing / step.recipe["output"], 6))
                 for x in step.recipe["ingredients"]:
                     plan.uses[id_, x["type"], x["id"]] += x["count"] * crafts
                     if x["type"] == "Item":
                         below[x["id"]] += x["count"] * crafts
+                        above.setdefault(x["id"], set()).update(above.get(id_, set()) | {id_})
         try:
             sheets = await wiki.recipe_sheets(list(to_learn), on_fetch) if to_learn else {}
         except WikiLimitReached, WikiUnavailable:
@@ -295,7 +351,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     Steps are the recipe tree in order: the item first, then each part followed by its ingredients, done steps
     included. An item used by several parts is listed under each with its share. cost is for the missing count, for
     made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
-    Recipe sheets for recipes the account does not know yet are parts of the steps that need them.
+    Recipe sheets for recipes the account does not know yet are parts of the steps that need them. Items a vendor
+    wants in payment are parts of what it sells.
     The widget also has a shopping list and can show the plan at buy-order prices.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -311,8 +368,16 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             pool[id_] += count
     known = set(await account_get(ctx, "/account/recipes")) if {"account", "unlocks"} <= permissions else set()
     on_fetch = wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL)
+    have = await wallet(ctx)
+
+    async def elsewhere(ids: list[int]) -> set[int]:
+        """Items with a known source or an unfinished achievement that rewards them, which come before vendors."""
+        return set(SOURCES).union((await unfinished_achievements(ctx, ids))[0])
+
     # Crafting or buying a part can depend on the prices, so each price mode has its own plan.
-    plans = {mode: await expand(gw2, wiki, item_id, pool.copy(), on_fetch, mode, known) for mode in MODES}
+    plans = {
+        mode: await expand(gw2, wiki, item_id, pool.copy(), on_fetch, mode, known, have, elsewhere) for mode in MODES
+    }
 
     # Costs, as get_prices and item_sources work them out.
     def missing_of(plan: Plan, action: str) -> list[int]:
@@ -323,17 +388,14 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     prices = await gw2.get_many(
         "/commerce/prices", [i for p in plans.values() for i in missing_of(p, "buy")], PRICE_TTL
     )
-    have = await wallet(ctx)
     currencies = await currencies_by_id(gw2)
-    ids_by_name = currency_ids(currencies)
     achievement_ids, _ = await unfinished_achievements(ctx, to_get)
     achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
     wiki_incomplete = any(plan.wiki_incomplete for plan in plans.values())
     try:
-        offers = await wiki.vendor_offers([i for i in to_get if i not in achievement_ids], on_fetch)
-        tracks = await wiki.reward_tracks([i for i in to_get if i not in achievement_ids and i not in offers], on_fetch)
+        tracks = await wiki.reward_tracks([i for i in to_get if i not in achievement_ids], on_fetch)
     except WikiLimitReached, WikiUnavailable:
-        offers, tracks = {}, {}
+        tracks = {}
         wiki_incomplete = True
 
     def cost_text(cost: Counter[int]) -> str:
@@ -345,12 +407,6 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     def priced(plan: Plan, mode: str) -> dict:
         """The plan's rows for the model, and its tree, totals and shopping list for the widget, at mode prices."""
         missing = {i: max(0, s.need - s.have) for i, s in plan.steps.items()}
-        # One offer per item for all its places, chosen for the whole count, so the wallet is not counted for each.
-        vendor_offer = {
-            i: rank_offers(offers[i], missing[i], have, ids_by_name)[0][0]
-            for i in missing_of(plan, "get")
-            if offers.get(i)
-        }
 
         def own_cost(n: dict, missing: int) -> tuple[Counter[int], str]:
             """A place's own cost by currency id, without its ingredients, and how to do it."""
@@ -367,12 +423,6 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
                 return cost, SOURCES[id_]
             if id_ in achievement_ids:
                 return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
-            if id_ in vendor_offer:
-                offer = vendor_offer[id_]
-                units = math.ceil(missing / offer["quantity"])
-                # Some vendors are wiki subpages, such as Dungeon Armor and Weapons/Crucible of Eternity.
-                vendor = min(offer["vendors"], key=lambda v: "/" in v)
-                return wallet_cost(offer, units, ids_by_name), f"Vendor: {vendor}"
             if id_ in tracks:
                 return cost, reward_track_text(tracks[id_])
             return cost, "Get"
@@ -390,6 +440,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
                 item = vendor_items.setdefault(id_, item | {"count": 0, "vendor": how.removeprefix("Vendor: ")})
                 item["count"] += need - owned
                 item["cost"] = dict(Counter(item.get("cost", {})) + cost)
+                item_cost = item.setdefault("items", {})  # the items the vendor wants, which are the parts
+                for p in n["parts"]:
+                    item_cost[p["id"]] = item_cost.get(p["id"], 0) + p["need"]
             row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
             row |= {"missing": need - owned, "how": how}
             rows.append(row)
@@ -417,7 +470,11 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             for i in dict.fromkeys(r["id"] for r in rows)
             if plan.steps[i].action == "buy" and missing[i]
         ]
-        shopping = {"trading_post": trading_post, "vendors": list(vendor_items.values())}
+        vendors = [
+            v | {"items": [{"id": i, "name": names.get(i, str(i)), "count": n} for i, n in v["items"].items()]}
+            for v in vendor_items.values()
+        ]
+        shopping = {"trading_post": trading_post, "vendors": vendors}
         return {"rows": rows, "tree": widget_tree, "totals": totals, "shopping": shopping}
 
     views = {mode: priced(plan, mode) for mode, plan in plans.items()}

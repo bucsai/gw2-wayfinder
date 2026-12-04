@@ -157,8 +157,10 @@ async def test_expand_uses_vendor_offers_paid_with_items_for_gifts(gw2, rarity):
     wiki: Any = FakeWiki(FORGE, offers, titles={"Dust": 7, "Spirit Shard": 69910})
     plan = await expand(gw2, wiki, 1, Counter(), None)
     step = plan.steps[6]
-    if rarity == "Basic":  # a material, not a gift: the exchange would be a conversion
-        assert step.action == "get"
+    if rarity == "Basic":  # a material, not a gift: the exchange would be a conversion, so the vendor is paid
+        assert (step.action, step.recipe and step.recipe["ingredients"]) == (
+            "vendor", [{"type": "Currency", "id": 23, "count": 5}],
+        )  # fmt: skip
         return
     assert (step.action, step.recipe and step.recipe["source"]) == ("exchange", "Trader")
     assert plan.steps[7].need == 2  # one exchange of 2 Dust gives the 3 Shards; the Precursor is bought
@@ -214,7 +216,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
     ]
     assert [i["price"] for i in plan["order"]["shopping"]["trading_post"]] == [50, 50, 50]
     assert plan["instant"]["shopping"]["vendors"] == [
-        {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}},
+        {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}, "items": []},
     ]
 
 
@@ -318,8 +320,67 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
     result: Any = returned.return_value
     assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
     assert returned.metadata["plan"]["instant"]["shopping"]["vendors"] == [
-        {"id": 6, "name": "Shard", "have": 0, "need": 6, "count": 6, "vendor": "Coin Trader", "cost": {1: 300}},
+        {
+            "id": 6,
+            "name": "Shard",
+            "have": 0,
+            "need": 6,
+            "count": 6,
+            "vendor": "Coin Trader",
+            "cost": {1: 300},
+            "items": [],
+        },
     ]
+
+
+@respx.mock
+async def test_plan_makes_the_items_a_vendor_wants_parts_of_what_it_sells(gw2):
+    respx.route(url__startswith=BASE_URL).mock(
+        side_effect=gw2_api({"/currencies": {1: {"id": 1, "name": "Coin"}, 2: {"id": 2, "name": "Karma"}}})
+    )
+    cost = [{"count": 10, "currency": "Coin"}, {"count": 2, "currency": "Dust"}]
+    offers = {6: [{"vendors": ["Aggo"], "quantity": 1, "cost": cost}]}
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers, titles={"Dust": 7})), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    plan = returned.metadata["plan"]["instant"]
+
+    shard = next(s for s in result["steps"] if s["item"] == "Shard")
+    assert (shard["how"], shard["cost"]) == ("Vendor: Aggo", "6s 30c")  # 6 Dust on the Trading Post and 30c
+    gift = plan["tree"]["parts"][0]
+    assert [(p["name"], p["need"], p["how"]) for p in gift["parts"][1]["parts"]] == [("Dust", 6, "Trading Post")]
+    assert plan["shopping"]["vendors"][0]["items"] == [{"id": 7, "name": "Dust", "count": 6}]
+    assert plan["shopping"]["vendors"][0]["cost"] == {1: 30}
+    assert {"id": 7, "name": "Dust", "have": 0, "need": 6, "count": 6, "price": 100} in plan["shopping"]["trading_post"]
+
+
+@respx.mock
+async def test_expand_skips_vendor_offers_that_loop(gw2):
+    # Shards cost Dust, and Dust, which can't be bought here, costs Shards.
+    respx.route(url__startswith=BASE_URL).mock(
+        side_effect=gw2_api({"/commerce/prices": {i: p for i, p in PRICES.items() if i != 7}})
+    )
+    offers = {
+        6: [{"vendors": ["A"], "quantity": 1, "cost": [{"count": 2, "currency": "Dust"}]}],
+        7: [{"vendors": ["B"], "quantity": 1, "cost": [{"count": 1, "currency": "Shard"}]}],
+    }
+    plan = await expand(gw2, FakeWiki(FORGE, offers, titles={"Dust": 7, "Shard": 6}), 1, Counter(), None)  # type: ignore[arg-type]
+    assert (plan.steps[6].action, plan.steps[7].action) == ("vendor", "get")
+
+
+@respx.mock
+async def test_plan_prefers_an_unfinished_achievement_to_a_vendor(gw2):
+    gw2.cache.set(REWARDS_KEY, {6: [100]})
+    api = {
+        "/achievements": {100: {"id": 100, "name": "Shard Collection"}},
+        "/currencies": {1: {"id": 1, "name": "Coin"}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
+    offers = {6: [{"vendors": ["Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]}]}
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers)), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Achievement: Shard Collection"]
 
 
 @respx.mock
