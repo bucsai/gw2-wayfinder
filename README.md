@@ -2,7 +2,7 @@
 
 <h1 align="center">GW2 Wayfinder</h1>
 
-<p align="center"><a href="https://github.com/bucsai/gw2-wayfinder/actions/workflows/ci.yml"><img src="https://github.com/bucsai/gw2-wayfinder/actions/workflows/ci.yml/badge.svg" alt="CI"></a></p>
+<p align="center"><a href="https://github.com/bucsai/gw2-wayfinder/actions/workflows/pipeline.yml"><img src="https://github.com/bucsai/gw2-wayfinder/actions/workflows/pipeline.yml/badge.svg" alt="Pipeline"></a></p>
 
 A web-based Guild Wars 2 assistant at [gw2wayfinder.com](https://gw2wayfinder.com). It answers questions about the game and about your account, using the official GW2 API and the official GW2 Wiki.
 
@@ -82,7 +82,7 @@ uv run pyright                               # type check
 
 ### Deploying
 
-The site runs on an arm64 VM behind a Cloudflare Tunnel, with no open ports. When the app changes on main, [image.yml](.github/workflows/image.yml) pushes `ghcr.io/bucsai/gw2-wayfinder` as `sha-<commit>` and `latest`, and [deploy.yml](.github/workflows/deploy.yml) deploys it over SSH through Cloudflare Access. To roll back, run `deploy.yml` with an older tag. Setup and transcript review are in [deploy/README.md](deploy/README.md).
+The site runs on an arm64 VM behind a Cloudflare Tunnel, with no open ports. When the app changes on main and the checks and live tests pass, [pipeline.yml](.github/workflows/pipeline.yml) pushes `ghcr.io/bucsai/gw2-wayfinder` as `sha-<commit>` and `latest`, and [deploy.yml](.github/workflows/deploy.yml) deploys it over SSH through Cloudflare Access. To roll back, run `deploy.yml` with an older tag. Setup and transcript review are in [deploy/README.md](deploy/README.md).
 
 ## Legal
 

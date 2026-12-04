@@ -38,19 +38,19 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - Tiny chores (typo, docs tweak) need no issue but still go through a PR.
 - Labels: only existing ones (default GitHub set plus `low priority`), usually one type label plus `low priority` when it applies. Label PRs like their issue. Ask before creating a label.
 - After a push, don't watch or poll CI. The maintainer reports failures.
-- Main ruleset: changes only through PRs with the `check` job passing, squash merges only, no force pushes or deletion. Head branches are auto-deleted on merge, so afterwards run `git switch main && git pull --prune`. Local branches stay. CI runs on pushes to main and on PRs.
+- Main ruleset: changes only through PRs with the `lint-and-test` job passing, squash merges only, no force pushes or deletion. Head branches are auto-deleted on merge, so afterwards run `git switch main && git pull --prune`. Local branches stay. The pipeline (`pipeline.yml`) runs on pushes to main and on PRs.
 
 ## Running and checks
 
 - Local run is Docker only: `docker compose up --build --watch` (rebuilds on code changes).
 - uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
-- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. CI runs it in the `live` job (not required) with the `GW2_TEST_API_KEY` repo secret.
+- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. The pipeline runs it in the `live-tests` job with the `GW2_TEST_API_KEY` repo secret. It is not required for merging, but a failure stops the deploy.
 - `.env` holds secrets only (`ANTHROPIC_API_KEY`, `USER_ID_SECRET`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
 - Limits in `app/sessions.py` and `app/tools/__init__.py` are at their targets. Revisit only based on real use.
 
 ## Deployment
 
-- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). Main pushes that change the app build the image (`image.yml`), then `deploy.yml` runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
+- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). On main pushes that change the app, `pipeline.yml` builds the image after `lint-and-test` and `live-tests` pass, then calls `deploy.yml`, which runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
 - Datasette over prod transcripts: `docker compose --profile debug up -d datasette` on the VM, only while reviewing, then stop it.
 - Cloudflare (dashboard managed): the VM's host cloudflared runs the tunnel. It routes apex and www to `localhost:8000` and `ssh.<domain>` to SSH behind Access. www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
 - ArenaNet notice lives in the site footer and the README Legal section. No "unofficial fansite" in title or h1.
