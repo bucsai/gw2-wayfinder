@@ -1,4 +1,4 @@
-# Datasette settings for reviewing transcripts, see Deploying in the README.
+# Datasette settings for reviewing transcripts, see deploy/README.md.
 title: GW2 Wayfinder transcripts
 databases:
   transcripts:
