@@ -70,15 +70,18 @@ def gw2_api(account: dict | None = None):
 
 
 class FakeWiki:
-    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None):
+    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None, sheets=None):
         self.forge, self.offers, self.items_, self.titles = forge or {}, offers or {}, items or {}, titles or {}
-        self.tracks = tracks or {}
+        self.tracks, self.sheets = tracks or {}, sheets or {}
         self.forge_asked: list[int] = []
         self.titles_asked: set[str] = set()
 
     async def forge_recipes(self, ids, on_fetch=None):
         self.forge_asked += ids
         return {i: self.forge[i] for i in ids if i in self.forge}
+
+    async def recipe_sheets(self, ids, on_fetch=None):
+        return {i: self.sheets[i] for i in ids if i in self.sheets}
 
     async def vendor_offers(self, ids, on_fetch=None):
         return {i: self.offers[i] for i in ids if i in self.offers}
@@ -169,6 +172,7 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
         "/account/materials": [{"id": 4, "count": 1}],
         "/account/inventory": [],
         "/account/legendaryarmory": [{"id": 9, "count": 1}],
+        "/account/recipes": [],
         "/account/wallet": [{"id": 2, "value": 40}],
         "/currencies": {1: {"id": 1, "name": "Coin"}, 2: {"id": 2, "name": "Karma"}},
     }
@@ -352,6 +356,43 @@ async def test_plan_legendary_without_inventories_says_so(gw2):
     result: Any = returned.return_value
     assert result["steps"][2]["missing"] == 10
     assert "inventories" in result["notes"][0]
+
+
+SHEET = {"id": 8, "name": "Recipe: Gift"}
+LEARNED = {i: {**r, "flags": ["LearnedFromItem"]} for i, r in RECIPES.items()}
+
+
+@respx.mock
+@pytest.mark.parametrize(("known", "sheet_need"), [((), 1), ((20,), 1), ((20, 30), None)])
+async def test_expand_adds_a_recipe_sheet_once_for_unknown_recipes(gw2, known, sheet_need):
+    # Gift and Precursor are both crafted, with owned Dust, and their recipes are learned from the same sheet.
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/recipes": LEARNED}))
+    wiki: Any = FakeWiki(FORGE, sheets={20: 8, 30: 8})
+    plan = await expand(gw2, wiki, 1, Counter({7: 5}), None, known=known)
+    assert (plan.steps[8].need if 8 in plan.steps else None) == sheet_need
+
+
+@respx.mock
+@pytest.mark.parametrize("unlocks", [True, False])
+async def test_plan_buys_the_recipe_sheet_of_an_unknown_recipe(gw2, unlocks):
+    account = {
+        "/items": {**ITEMS, 8: SHEET},
+        "/recipes": {**RECIPES, 20: LEARNED[20]},
+        "/account/recipes": [30],
+        "/currencies": {1: {"id": 1, "name": "Coin"}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
+    offers = {8: [{"vendors": ["Miyani"], "quantity": 1, "cost": [{"count": 100000, "currency": "Coin"}]}]}
+    wiki = FakeWiki(FORGE, offers, sheets={20: 8})
+    returned = await plan_legendary(ctx_for(gw2, wiki, {"unlocks"} if unlocks else ()), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    sheet = next(s for s in result["steps"] if s["id"] == 8)
+    assert (sheet["level"], sheet["need"], sheet["how"], sheet["cost"]) == (2, 1, "Vendor: Miyani", "10g")
+    gift = returned.metadata["plan"]["instant"]["tree"]["parts"][0]
+    assert [p["name"] for p in gift["parts"]] == ["Ingot", "Shard", "Recipe: Gift"]
+    assert gift["cost"][1] == 100000 + 10 * 100  # the sheet and 10 Ingots
+    assert any("unlocks" in n for n in result.get("notes", [])) is not unlocks
 
 
 @respx.mock

@@ -137,6 +137,22 @@ class WikiClient:
 
         return await self._per_id("forge", ids, load)
 
+    async def recipe_sheets(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, int]:
+        """Return {recipe id: item id} of the recipe sheets that teach crafting recipes, such as Recipe: Gift of
+        Metal."""
+
+        async def load(batch):
+            results = await self._ask(
+                f"[[Has recipe id::{_any(batch)}]]|?Has recipe id|?Learned from recipe sheet.Has game id", on_fetch
+            )
+            return {
+                p["Has recipe id"][0]: p["Has game id"][0]
+                for r in results
+                if (p := r["printouts"])["Has recipe id"] and p["Has game id"]
+            }
+
+        return await self._per_id("recipe_sheet", ids, load)
+
     async def vendor_offers(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, list[dict]]:
         """Return {id: [{vendors, quantity, cost: [{count, currency}]}]} for items sold by current vendors.
 
