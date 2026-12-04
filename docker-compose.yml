@@ -1,7 +1,5 @@
-# The app always runs; profiles add services to it. See Modes in the README.
-#   docker compose up --build --watch              app, rebuilt on code changes
-#   docker compose --profile public up -d --build  app and the Cloudflare Tunnel
-#   docker compose --profile debug up -d --build   app and Datasette over the transcripts
+# Local development: docker compose up --build --watch
+# Production runs from deploy/, see Deploying in the README.
 
 services:
   app:
@@ -13,7 +11,6 @@ services:
       - wayfinder-data:/data
     ports:
       - "127.0.0.1:8000:8000"
-    restart: unless-stopped
     develop:
       watch:
         - action: rebuild
@@ -23,32 +20,5 @@ services:
         - action: rebuild
           path: uv.lock
 
-  tunnel:
-    image: cloudflare/cloudflared:2026.10.7
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
-    depends_on:
-      - app
-    restart: unless-stopped
-    profiles: [public]
-
-  # The volume is writable only so SQLite can create its WAL index; Datasette reads with mode=ro connections.
-  # Same uid as the app, so files SQLite creates stay usable by the app.
-  datasette:
-    image: datasetteproject/datasette:0.65.6
-    command: datasette /data/transcripts.db --metadata /review/metadata.yml --host 0.0.0.0 --port 8001
-    user: "1000:1000"
-    volumes:
-      - wayfinder-data:/data
-      - ./review:/review:ro
-    ports:
-      - "127.0.0.1:8001:8001"
-    networks: [datasette]  # not on the default network, so the tunnel cannot reach it
-    profiles: [debug]
-
 volumes:
   wayfinder-data:
-
-networks:
-  datasette:
