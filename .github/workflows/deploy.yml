@@ -1,7 +1,7 @@
 name: Deploy
 
 on:
-  # Called by CI after the image build.
+  # Called by the pipeline after build-image. Run it by hand to roll back.
   workflow_call:
   workflow_dispatch:
     inputs:
@@ -32,7 +32,7 @@ jobs:
           TUNNEL_SERVICE_TOKEN_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           TUNNEL_SERVICE_TOKEN_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
-          # Called by CI, deploy the tag the image job pushed.
+          # Called by the pipeline, deploy the tag build-image pushed.
           tag=${TAG:-sha-${GITHUB_SHA::7}}
           mkdir -p ~/.ssh
           echo "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts

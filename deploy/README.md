@@ -4,8 +4,8 @@ Production files for `~/apps/wayfinder` on the VM. The host's `cloudflared` rout
 
 ```mermaid
 flowchart LR
-    Main[Push to main] --> Check[ci.yml check<br>with the live tests]
-    Check --> Image[image.yml<br>build and push to GHCR]
+    Main[Push to main] --> Tests[pipeline.yml<br>lint-and-test, live-tests]
+    Tests --> Image[pipeline.yml build-image<br>push to GHCR]
     Image --> Deploy[deploy.yml]
     Deploy -- "SSH through Cloudflare Access" --> Script[deploy.sh on the VM<br>pull and restart the app]
 ```
