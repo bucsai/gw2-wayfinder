@@ -19,6 +19,7 @@ KINDS = {
     "profession": "/professions",  # also elite specializations, by name
     "discipline": "/files",  # crafting disciplines, from the map icons of the crafting stations
     "coin": "/files",  # gold, silver and copper
+    "map": "/files",  # map markers, such as waypoint
 }
 RENDER_URL = "https://render.guildwars2.com/file/"
 TYPES = {"image/png", "image/jpeg"}
@@ -29,6 +30,8 @@ def parse_id(kind: str, raw: str) -> int | str | None:
     """The id from the URL, or None if it doesn't fit the kind. Professions and disciplines use names."""
     if kind == "coin":
         return raw if raw in ("gold", "silver", "copper") else None
+    if kind == "map":
+        return raw if raw == "waypoint" else None
     if kind in ("profession", "discipline"):
         return raw if re.fullmatch(r"[A-Z][a-z]{2,15}", raw) else None
     if kind in KINDS and raw.isascii() and raw.isdigit() and 0 < int(raw) < 2**31:
@@ -56,6 +59,8 @@ def _api_id(kind: str, id_: int | str) -> int | str:
         return f"map_crafting_{'cook' if id_ == 'Chef' else str(id_).lower()}"
     if kind == "coin":
         return f"ui_coin_{id_}"
+    if kind == "map":
+        return f"map_{id_}"
     return id_
 
 

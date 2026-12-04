@@ -1,7 +1,8 @@
 // The legendary plan widget, drawn from the data of the plan_legendary tool: totals, progress, and in two tabs the
 // steps as a tree and a shopping list. A toggle switches between the plans at instant-buy and buy-order prices,
 // which can differ in what is crafted and what is bought. Each open step has a button that asks Wayfinder how to do
-// it, and each vendor row one that asks where to find the vendor. Coins come from answer.js, ask from app.js.
+// it, and each vendor row one that asks where to find the vendor. Coins and waypoints come from answer.js, ask from
+// app.js.
 
 function planWidget(plan) {
   const { tree } = plan.instant;
@@ -151,7 +152,7 @@ function stepTree(tree, currencyNames) {
 
 // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
 // Trading Post last, since its prices change. Items by name within each. The totals above give the sum. Vendor rows
-// have a button that asks where to find the vendor.
+// show the nearest waypoint and have a button that asks where to find the vendor.
 function shoppingList(shopping, currencyNames) {
   const byName = (a, b) => a.name.localeCompare(b.name);
   const tradingPost = [...shopping.trading_post].sort(byName);
@@ -165,11 +166,19 @@ function shoppingList(shopping, currencyNames) {
     return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames, items)), cell("td", ask));
   };
   shop.createTBody().append(
-    ...vendors.map((item) => row(item, item.vendor, item.cost, item.items, askButton("Ask where to find this vendor",
-      `Where do I buy ${item.count} ${item.name} from ${item.vendor}?`))),
+    ...vendors.map((item) => row(item, vendorCell(item), item.cost, item.items, askButton(
+      "Ask where to find this vendor", `Where do I buy ${item.count} ${item.name} from ${item.vendor}?`))),
     ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
   );
   return withContent(element("div", "table"), shop);
+}
+
+// The vendor's name, its location as a tooltip, and under them the nearest waypoint, which copies on click.
+function vendorCell(item) {
+  const name = element("span", "", item.vendor);
+  if (item.location) name.title = item.location;
+  return item.waypoint ? withContent(element("span", "vendor"), name, waypointButton(item.waypoint.name,
+    item.waypoint.chat_link)) : name;
 }
 
 function askButton(title, question) {

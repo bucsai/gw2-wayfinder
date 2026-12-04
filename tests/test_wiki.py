@@ -306,6 +306,33 @@ async def test_vendor_offers_query_by_title_and_merge_vendors(wiki):
     assert route.call_count == 2
 
 
+def page(title) -> list[dict]:
+    return [{"fulltext": title}]
+
+
+@respx.mock
+async def test_vendor_locations_find_the_sector_and_map(wiki):
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=ask({"Aggo": {"Located in": page("Statics Union")}, "Miyani": {"Located in": page(
+            "Trader's Forum")}, "Lost": {"Located in": []}, "Guard": {"Located in": page("Rata Sum")}})),
+        httpx.Response(200, json=ask({
+            "Statics Union": {"Has sector id": [931], "Has map id": [], "Located in": page("Rata Sum")},
+            "Trader's Forum": {"Has sector id": [864], "Has map id": [], "Located in": page("Lion's Arch")},
+            "Rata Sum": {"Has sector id": [], "Has map id": [139], "Located in": page("Maguuma Jungle")},
+        })),
+        httpx.Response(200, json=ask({"Rata Sum": {"Has map id": [139]}, "Lion's Arch": {"Has map id": [50]}})),
+    ]  # fmt: skip
+    found = await wiki.vendor_locations(["Aggo", "Miyani", "Lost", "Guard"])
+    assert found == {
+        "Aggo": {"area": "Statics Union", "sector": 931, "map": 139},
+        "Miyani": {"area": "Trader's Forum", "sector": 864, "map": 50},
+        "Guard": {"area": "Rata Sum", "sector": None, "map": 139},  # placed in a map, not an area
+    }
+    assert await wiki.vendor_locations(["Aggo", "Lost"]) == {"Aggo": found["Aggo"]}
+    assert route.call_count == 3
+
+
 @respx.mock
 async def test_reward_tracks_by_title_with_modes(wiki):
     def entry(title):

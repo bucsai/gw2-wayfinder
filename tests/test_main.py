@@ -444,6 +444,13 @@ def test_coin_icons(client, monkeypatch):
     assert client.get("/icons/coin/platinum.png").status_code == 404
 
 
+def test_waypoint_icon(client, monkeypatch):
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/files", [{"id": "map_waypoint", "icon": ICON_URL}])
+    respx.get(ICON_URL).respond(200, content=b"png", headers={"Content-Type": "image/png"})
+    assert client.get("/icons/map/waypoint.png").content == b"png"
+    assert client.get("/icons/map/vista.png").status_code == 404
+
+
 def test_profession_icons_retry_the_wiki_later(client, professions):
     respx.get(WIKI_API_URL).respond(503)
     assert client.get("/icons/profession/Warrior.png").content == b"api"

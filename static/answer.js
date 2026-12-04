@@ -1,10 +1,12 @@
-// Renders an answer's markdown: sanitized HTML, game icons, tables wrapped so they scroll, and coin amounts shown as
-// coins.
+// Renders an answer's markdown: sanitized HTML, game icons, tables wrapped so they scroll, waypoint chat links as
+// buttons that copy them, and coin amounts shown as coins.
 
 // Coin amounts as the tools write them: 12g 48s 30c, 48s 30c, 69s, 30c. A lone silver or copper amount is formatted
 // only in table cells, since "10s" in text is more often seconds.
 const COINS = /(?<![\w.,])(?:(\d[\d,]*)g(?: (\d{1,2})s)?(?: (\d{1,2})c)?|(\d{1,2})s(?: (\d{1,2})c)?|(\d{1,2})c)(?!\w)/g;
 const COIN_NAMES = { g: "gold", s: "silver", c: "copper" };
+// A chat link, with the waypoint's name if it comes right before, such as Apprentice Waypoint [&BLcEAAA=].
+const CHAT_LINK = /(?:((?:\p{Lu}[\p{L}'’-]*\s+)+Waypoint)\s*)?(\[&[A-Za-z0-9+/]+=*\])/gu;
 
 function renderAnswer(div, markdown) {
   div.innerHTML = DOMPurify.sanitize(marked.parse(markdown));
@@ -27,6 +29,7 @@ function renderAnswer(div, markdown) {
     wrapper.append(table);
   }
   for (const item of div.querySelectorAll("li")) makeTask(item);
+  formatWaypoints(div);
   formatCoins(div);
 }
 
@@ -108,11 +111,77 @@ function alignNumbers(table) {
   }
 }
 
-function formatCoins(root) {
+function formatWaypoints(root) {
+  // Chat links the model put in code formatting, such as `[&BLcEAAA=]`.
+  for (const code of root.querySelectorAll(":not(pre) > code")) {
+    if (/^\[&[A-Za-z0-9+/]+=*\]$/.test(code.textContent.trim())) code.replaceWith(code.textContent.trim());
+  }
+  root.normalize();
+  for (const node of textNodes(root)) {
+    if (node.parentElement.closest("pre, button")) continue;
+    const parts = [];
+    let last = 0;
+    for (const match of node.data.matchAll(CHAT_LINK)) {
+      let [, name, link] = match;
+      if (!isWaypoint(link)) continue;
+      // A name in bold or italics just before, such as **Apprentice Waypoint** [&BLcEAAA=].
+      const prev = node.previousSibling;
+      if (!name && !node.data.slice(0, match.index).trim() && prev?.nodeType === Node.ELEMENT_NODE &&
+        /Waypoint$/.test(prev.textContent.trim())) {
+        name = prev.textContent.trim();
+        prev.remove();
+      }
+      parts.push(node.data.slice(last, match.index), waypointButton(name ?? "Waypoint", link));
+      last = match.index + match[0].length;
+    }
+    if (parts.length) node.replaceWith(...parts, node.data.slice(last));
+  }
+}
+
+// Point of interest links, waypoints included, start with byte 4.
+function isWaypoint(link) {
+  try {
+    return atob(link.slice(2, -1)).charCodeAt(0) === 4;
+  } catch {
+    return false;
+  }
+}
+
+// The waypoint icon and name. A click copies the chat link, to paste in the game's chat.
+function waypointButton(name, link) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "waypoint with-icon";
+  button.title = `Copy ${link}`;
+  const img = document.createElement("img");
+  img.className = "icon";
+  img.src = "/icons/map/waypoint.png";
+  img.alt = "";
+  img.addEventListener("error", () => img.remove());
+  const label = document.createElement("span");
+  label.textContent = name;
+  button.append(img, " ", label);
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+    } catch {
+      return;
+    }
+    label.textContent = "Copied";
+    setTimeout(() => (label.textContent = name), 1500);
+  });
+  return button;
+}
+
+function textNodes(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
-  for (const node of nodes) {
+  return nodes;
+}
+
+function formatCoins(root) {
+  for (const node of textNodes(root)) {
     if (node.parentElement.closest("code, pre")) continue;
     const inCell = Boolean(node.parentElement.closest("td"));
     const parts = [];

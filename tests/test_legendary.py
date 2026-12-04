@@ -12,6 +12,7 @@ from app.gw2 import BASE_URL, GW2Client
 from app.tools import WikiLimitReached, wiki_counter
 from app.tools.account import account_achievements
 from app.tools.legendary import CHANCE_NOTE, expand, list_legendaries, plan_legendary
+from app.tools.locations import nearest_waypoint
 from app.tools.sources import (
     REWARDS_KEY,
     achievements_by_reward,
@@ -39,6 +40,21 @@ RECIPES = {
          "ingredients": [{"type": "Item", "id": 7, "count": 20}]},
 }  # fmt: skip
 SEARCH = {2: [20], 3: [30]}
+# Rata Sum (139) has Statics Union (931) on floor 0 only. Apprentice is the waypoint nearest to it.
+MAPS = {139: {"id": 139, "name": "Rata Sum", "continent_id": 1, "region_id": 5, "default_floor": 1, "floors": [1, 0]}}
+FLOORS = {
+    "/continents/1/floors/1/regions/5/maps/139": {"sectors": {}, "points_of_interest": {}},
+    "/continents/1/floors/0/regions/5/maps/139": {
+        "sectors": {"931": {"name": "Statics Union", "coord": [100, 100]}},
+        "points_of_interest": {
+            "1": {"name": "Port Waypoint", "type": "waypoint", "coord": [500, 500], "chat_link": "[&BAcFAAA=]"},
+            "2": {"name": "Apprentice Waypoint", "type": "waypoint", "coord": [140, 100], "chat_link": "[&BLcEAAA=]"},
+            "3": {"name": "Statics Lab", "type": "landmark", "coord": [100, 101], "chat_link": "[&BBMEAAA=]"},
+        },
+    },
+}
+LOCATIONS = {"Aggo": {"area": "Statics Union", "sector": 931, "map": 139}}
+WAYPOINT = {"name": "Apprentice Waypoint", "chat_link": "[&BLcEAAA=]"}
 FORGE = {
     1: [{"output": 1, "ingredients": [{"id": 2, "count": 1}, {"id": 3, "count": 1}, {"id": 4, "count": 2}]}],
     6: [{"output": 3, "ingredients": [{"id": 6, "count": 1}, {"id": 4, "count": 1}]}],
@@ -51,6 +67,8 @@ def gw2_api(account: dict | None = None):
         "/commerce/prices": PRICES,
         "/recipes": RECIPES,
         "/currencies": {23: {"id": 23, "name": "Spirit Shard"}},
+        "/maps": MAPS,
+        **FLOORS,
         **(account or {}),
     }
 
@@ -64,15 +82,17 @@ def gw2_api(account: dict | None = None):
         if "ids" in params:
             found = [value[int(i)] for i in params["ids"].split(",") if int(i) in value]
             return httpx.Response(200 if found else 404, json=found or {"text": "all ids provided are invalid"})
+        if path.startswith("/continents/"):
+            return httpx.Response(200, json=value)
         return httpx.Response(200, json=list(value) if isinstance(value, dict) else value)
 
     return handler
 
 
 class FakeWiki:
-    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None, sheets=None):
+    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None, sheets=None, locations=None):
         self.forge, self.offers, self.items_, self.titles = forge or {}, offers or {}, items or {}, titles or {}
-        self.tracks, self.sheets = tracks or {}, sheets or {}
+        self.tracks, self.sheets, self.locations = tracks or {}, sheets or {}, locations or {}
         self.forge_asked: list[int] = []
         self.titles_asked: set[str] = set()
 
@@ -85,6 +105,9 @@ class FakeWiki:
 
     async def vendor_offers(self, ids, on_fetch=None):
         return {i: self.offers[i] for i in ids if i in self.offers}
+
+    async def vendor_locations(self, names, on_fetch=None):
+        return {n: self.locations[n] for n in names if n in self.locations}
 
     async def reward_tracks(self, ids, on_fetch=None):
         return {i: self.tracks[i] for i in ids if i in self.tracks}
@@ -340,7 +363,8 @@ async def test_plan_makes_the_items_a_vendor_wants_parts_of_what_it_sells(gw2):
     )
     cost = [{"count": 10, "currency": "Coin"}, {"count": 2, "currency": "Dust"}]
     offers = {6: [{"vendors": ["Aggo"], "quantity": 1, "cost": cost}]}
-    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers, titles={"Dust": 7})), 1, "Legend")
+    wiki = FakeWiki(FORGE, offers, titles={"Dust": 7}, locations=LOCATIONS)
+    returned = await plan_legendary(ctx_for(gw2, wiki), 1, "Legend")
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     plan = returned.metadata["plan"]["instant"]
@@ -351,6 +375,8 @@ async def test_plan_makes_the_items_a_vendor_wants_parts_of_what_it_sells(gw2):
     assert [(p["name"], p["need"], p["how"]) for p in gift["parts"][1]["parts"]] == [("Dust", 6, "Trading Post")]
     assert plan["shopping"]["vendors"][0]["items"] == [{"id": 7, "name": "Dust", "count": 6}]
     assert plan["shopping"]["vendors"][0]["cost"] == {1: 30}
+    assert plan["shopping"]["vendors"][0]["location"] == "Statics Union, Rata Sum"
+    assert plan["shopping"]["vendors"][0]["waypoint"] == WAYPOINT
     assert {"id": 7, "name": "Dust", "have": 0, "need": 6, "count": 6, "price": 100} in plan["shopping"]["trading_post"]
 
 
@@ -473,15 +499,30 @@ async def test_item_sources_ranks_offers_and_skips_finished_achievements(gw2):
             {"vendors": ["C"], "quantity": 2, "cost": [{"count": 50, "currency": "Spirit Shard"}]},
         ]
     }
-    wiki = FakeWiki(offers=offers, items={4: {"title": "Ore", "hint": "Mined.", "description": ""}})
+    locations = {"C": LOCATIONS["Aggo"]}
+    wiki = FakeWiki(
+        offers=offers, items={4: {"title": "Ore", "hint": "Mined.", "description": ""}}, locations=locations
+    )
     result = await item_sources(ctx_for(gw2, wiki, {"wallet", "progression"}), [4, 6], {4: 3, 6: 1})
 
     ore, shard = result["items"]
-    assert [o["vendors"] for o in ore["vendors"]] == [["C"], ["B"], ["A"]]  # the wallet can pay C, but not B
-    assert ore["vendors"][0] == {"vendors": ["C"], "total_cost": "100 Spirit Shard", "wallet_can_pay": True}
+    assert [o["vendors"][0]["name"] for o in ore["vendors"]] == ["C", "B", "A"]  # the wallet can pay C, but not B
+    assert ore["vendors"][0] == {
+        "vendors": [{"name": "C", "location": "Statics Union, Rata Sum", "waypoint": WAYPOINT}],
+        "total_cost": "100 Spirit Shard",
+        "wallet_can_pay": True,
+    }
     assert ore["how"] == "Mined."
     assert shard["achievement"] == {"name": "Collection 101", "id": 101, "progress": "2/5"}
     assert result["wallet_needed_for_first_offers"] == [{"currency": "Spirit Shard", "need": 100, "have": 150}]
+
+
+@respx.mock
+async def test_nearest_waypoint_tries_the_floors_of_the_map(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api())
+    assert await nearest_waypoint(gw2, 139, 931) == WAYPOINT
+    assert await nearest_waypoint(gw2, 139, 999) is None
+    assert await nearest_waypoint(gw2, 140, 931) is None
 
 
 def test_rank_offers_prefers_the_offer_the_wallet_covers_most_when_none_can_be_paid():

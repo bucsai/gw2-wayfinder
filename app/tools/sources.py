@@ -7,7 +7,7 @@ from typing import Any
 from pydantic_ai import RunContext
 
 from app.cache import MISS
-from app.gw2 import GW2Client
+from app.gw2 import GW2Client, GW2Error
 from app.tools import (
     STATIC_TTL,
     WIKI_FETCHES_PER_BATCH_CALL,
@@ -20,12 +20,14 @@ from app.tools import (
     wiki_counter,
 )
 from app.tools.account import account_achievements
+from app.tools.locations import vendor_locations
 from app.wiki import WikiUnavailable
 
 REWARDS_KEY = "gw2:achievements:by_reward"
 REWARDS_TTL = 2 * 24 * 3600  # rebuilt daily, see app/main.py
 REPEATING = {"Daily", "Weekly", "Monthly", "Repeatable"}
 OFFERS_SHOWN = 3
+VENDORS_SHOWN = 3  # per offer
 
 
 async def build_rewards_index(gw2: GW2Client) -> None:
@@ -144,7 +146,8 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
 
     Pass quantities (item id to count) to get vendor total_cost for that many and the wallet currencies needed in
     total.
-    Vendor offers the player's wallet can pay come first.
+    Vendor offers the player's wallet can pay come first. Vendors have their location and the waypoint nearest to
+    it, if the wiki places them.
     """
     gw2, wiki = ctx.deps.gw2, ctx.deps.wiki
     quantities = quantities or {}
@@ -164,6 +167,13 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
     have = await wallet(ctx)
     currencies = await currencies_by_id(gw2)
     ids_by_name = currency_ids(currencies)
+    ranked = {i: rank_offers(found, quantities.get(i, 1), have, ids_by_name) for i, found in offers.items()}
+    shown = {v for found in ranked.values() for o, _ in found[:OFFERS_SHOWN] for v in o["vendors"][:VENDORS_SHOWN]}
+    try:
+        locations = await vendor_locations(gw2, wiki, shown, on_fetch) if shown else {}
+    except WikiLimitReached, WikiUnavailable, GW2Error:
+        locations = {}
+        notes.append("Vendor locations are missing for now. Asking again later fills them in.")
 
     names = await item_names(gw2, ids)
     needed: Counter[int] = Counter()
@@ -180,17 +190,16 @@ async def item_sources(ctx: RunContext[Deps], ids: list[int], quantities: dict[i
                 row["achievement"]["progress"] = f"{progress[a_id].get('current', 0)}/{progress[a_id].get('max', '?')}"
         if i in offers:
             cost_key = "total_cost" if i in quantities else "cost"  # for the whole quantity, not each
-            ranked = rank_offers(offers[i], count, have, ids_by_name)
             row["vendors"] = [
                 {
-                    "vendors": o["vendors"][:3],
+                    "vendors": [{"name": v, **locations.get(v, {})} for v in o["vendors"][:VENDORS_SHOWN]],
                     cost_key: ", ".join(_cost(c["count"] * units, c["currency"]) for c in o["cost"]),
                     "wallet_can_pay": can_pay(o, units, have, ids_by_name),
                 }
-                for o, units in ranked[:OFFERS_SHOWN]
+                for o, units in ranked[i][:OFFERS_SHOWN]
             ]
             if i in quantities and i not in achievement_ids:
-                needed += wallet_cost(*ranked[0], ids_by_name)
+                needed += wallet_cost(*ranked[i][0], ids_by_name)
         if i in tracks:
             row["reward_track"] = reward_track_text(tracks[i])
         if i in hints:

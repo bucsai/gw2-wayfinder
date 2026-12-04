@@ -194,6 +194,38 @@ class WikiClient:
 
         return await self._per_id("vendor", ids, load)
 
+    async def vendor_locations(self, names, on_fetch: Callable[[], None] | None = None) -> dict[str, dict]:
+        """Return {vendor: {area, sector, map}} for vendor NPC pages. area is the first place the NPC is in, sector
+        its sector id and map the map id. An NPC placed in a map, not an area, has no sector. Ids may be None.
+
+        Plain queries per level, since chained printouts drop values when several areas share a map.
+        """
+
+        async def load(batch):
+            npcs = await self._ask(f"[[{_any(batch)}]]|?Located in", on_fetch)
+            areas = {r["fulltext"]: p[0]["fulltext"] for r in npcs if (p := r["printouts"]["Located in"])}
+            if not areas:
+                return {}
+            query = f"[[{_any(set(areas.values()))}]]|?Has sector id|?Has map id|?Located in"
+            places = await self._ask(query, on_fetch)
+            place = {r["fulltext"]: r["printouts"] for r in places}
+            parents = {
+                p["Located in"][0]["fulltext"] for p in place.values() if p["Has sector id"] and not p["Has map id"]
+            }
+            maps = await self._ask(f"[[{_any(parents)}]]|?Has map id", on_fetch) if parents else []
+            map_ids = {r["fulltext"]: (r["printouts"]["Has map id"] or [None])[0] for r in maps}
+            found = {}
+            for npc, area in areas.items():
+                p = place.get(area, {})
+                sector = (p.get("Has sector id") or [None])[0]
+                map_id = (p.get("Has map id") or [None])[0]
+                if map_id is None and sector is not None and p["Located in"]:
+                    map_id = map_ids.get(p["Located in"][0]["fulltext"])
+                found[npc] = {"area": area, "sector": sector, "map": map_id}
+            return found
+
+        return await self._per_id("vendor_location", names, load)
+
     async def reward_tracks(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, dict[str, list[str]]]:
         """Return {id: {track: [game modes]}} for items from PvP and WvW reward tracks."""
         items = await self.items(ids, on_fetch)

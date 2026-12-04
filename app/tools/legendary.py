@@ -13,7 +13,7 @@ from typing import Any, Literal
 from pydantic_ai import RunContext, Tool, ToolReturn
 from pydantic_ai.capabilities import Capability
 
-from app.gw2 import GW2Client
+from app.gw2 import GW2Client, GW2Error
 from app.tools import (
     PRICE_TTL,
     STATIC_TTL,
@@ -28,6 +28,7 @@ from app.tools import (
     wiki_counter,
 )
 from app.tools.account import owned_items
+from app.tools.locations import vendor_locations
 from app.tools.sources import (
     currencies_by_id,
     currency_ids,
@@ -478,6 +479,13 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         return {"rows": rows, "tree": widget_tree, "totals": totals, "shopping": shopping}
 
     views = {mode: priced(plan, mode) for mode, plan in plans.items()}
+    vendor_rows = [v for view in views.values() for v in view["shopping"]["vendors"]]
+    try:
+        locations = await vendor_locations(gw2, wiki, {v["vendor"] for v in vendor_rows}, on_fetch)
+    except WikiLimitReached, WikiUnavailable, GW2Error:
+        locations, wiki_incomplete = {}, True
+    for v in vendor_rows:
+        v |= locations.get(v["vendor"], {})
     instant = views["instant"]
     result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": instant["rows"]}
     result["totals"] = [

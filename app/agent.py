@@ -36,6 +36,8 @@ that tool results already contain, where they are.
 currency name.
   - All other icons go right before the name: ![](/icons/item/19721.png) Glob of Ectoplasm. Only add an icon where \
 the name already belongs in the sentence. Don't add a name just to show its icon.
+- Write a waypoint from a tool result as its name followed by its chat link, without code formatting: Apprentice \
+Waypoint [&BLcEAAA=]. The player sees a button that copies the link.
 - Keep answers short and practical. Use markdown lists or tables when they help.
 """
 
