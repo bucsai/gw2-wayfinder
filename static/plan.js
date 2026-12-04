@@ -1,7 +1,7 @@
 // The legendary plan widget, drawn from the data of the plan_legendary tool: totals, progress, and in two tabs the
 // steps as a tree and a shopping list. A toggle switches between the plans at instant-buy and buy-order prices,
 // which can differ in what is crafted and what is bought. Each open step has a button that asks Wayfinder how to do
-// it. Coins come from answer.js, ask from app.js.
+// it, and each vendor row one that asks where to find the vendor. Coins come from answer.js, ask from app.js.
 
 function planWidget(plan) {
   const { tree } = plan.instant;
@@ -140,12 +140,9 @@ function stepTree(tree, currencyNames) {
     name.append(label, details);
     line.append(mark, name);
     if (!node.done) {
-      const ask = element("button", "ask", "Ask");
-      ask.type = "button";
-      ask.title = `Ask how to do this step`;
       const verb = node.parts.length ? "make" : "get";
-      ask.addEventListener("click", () => askAbout(`How do I ${verb} ${node.need - node.have} ${node.name} for ${tree.name}?`));
-      line.append(ask);
+      const question = `How do I ${verb} ${node.need - node.have} ${node.name} for ${tree.name}?`;
+      line.append(askButton("Ask how to do this step", question));
     }
     return li;
   };
@@ -153,25 +150,36 @@ function stepTree(tree, currencyNames) {
 }
 
 // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
-// Trading Post last, since its prices change. Items by name within each. The totals above give the sum.
+// Trading Post last, since its prices change. Items by name within each. The totals above give the sum. Vendor rows
+// have a button that asks where to find the vendor.
 function shoppingList(shopping, currencyNames) {
   const byName = (a, b) => a.name.localeCompare(b.name);
   const tradingPost = [...shopping.trading_post].sort(byName);
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
-  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
-  const row = (item, from, itemCost) => {
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost"), cell("td")));
+  const row = (item, from, itemCost, ask = "") => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
       element("span", "count", `${item.have}/${item.need}`));
-    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)));
+    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames)), cell("td", ask));
   };
   shop.createTBody().append(
-    ...vendors.map((item) => row(item, item.vendor, item.cost)),
+    ...vendors.map((item) => row(item, item.vendor, item.cost, askButton("Ask where to find this vendor",
+      `Where do I buy ${item.count} ${item.name} from ${item.vendor}?`))),
     ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
   );
   return withContent(element("div", "table"), shop);
 }
+
+function askButton(title, question) {
+  const button = element("button", "ask", "Ask");
+  button.type = "button";
+  button.title = title;
+  button.addEventListener("click", () => askAbout(question));
+  return button;
+}
+
 function cell(tag, ...content) {
   return withContent(element(tag), ...content);
 }
