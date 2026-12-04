@@ -160,8 +160,7 @@ function shoppingList(shopping, currencyNames) {
   const shop = element("table", "plan-totals plan-shopping");
   shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "Cost"), cell("th", "From"), cell("td")));
   const row = (item, from, itemCost, items = [], ask = "") => {
-    const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name, " ",
-      element("span", "count", `${item.have}/${item.need}`));
+    const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name);
     return cell("tr", name, cell("td", cost(itemCost, currencyNames, items)), cell("td", from), cell("td", ask));
   };
   shop.createTBody().append(
