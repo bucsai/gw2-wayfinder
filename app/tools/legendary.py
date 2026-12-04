@@ -6,6 +6,7 @@ Owned items are taken top-down from one pool: an owned gift covers its whole sub
 
 import math
 from collections import Counter
+from collections.abc import Container
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -63,6 +64,7 @@ class Plan:
     steps: dict[int, Step] = field(default_factory=dict)
     # How much each made item uses of each ingredient: (item id, "Item" or "Currency", ingredient id) -> count
     uses: Counter[tuple[int, str, int]] = field(default_factory=Counter)
+    sheets: set[int] = field(default_factory=set)  # recipe sheets to learn recipes from
     wiki_incomplete: bool = False
 
 
@@ -113,6 +115,8 @@ async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: l
             "source": " or ".join(r["disciplines"]) + f" {r['min_rating']}",
             "output": r["output_item_count"],
             "ingredients": [x for x in r["ingredients"] if x["type"] in ("Item", "Currency")],
+            "id": r["id"],
+            "from_sheet": "LearnedFromItem" in r.get("flags", []),
         }
 
     def add(i: int, action: str, source: str, output: int, ingredients: list[dict]) -> None:
@@ -157,12 +161,20 @@ async def _recipes(gw2: GW2Client, wiki: WikiClient, ids: list[int], wiki_ids: l
 
 
 async def expand(
-    gw2: GW2Client, wiki: WikiClient, item_id: int, pool: Counter[int], on_fetch, mode: str = "instant"
+    gw2: GW2Client,
+    wiki: WikiClient,
+    item_id: int,
+    pool: Counter[int],
+    on_fetch,
+    mode: str = "instant",
+    known: Container[int] = (),
 ) -> Plan:
     """Walk the recipe tree level by level, so each level needs one batched wiki query.
 
     The item itself is always made. Tradable parts are bought, unless the player owns something to craft them from or
     their ingredients cost less at the mode's prices. Parts that can be neither made nor bought are left to get.
+    A crafted part whose recipe is learned from a recipe sheet and not in known recipe ids gets the sheet as a part,
+    once per plan.
     """
     plan = Plan()
     level: Counter[int] = Counter({item_id: 1})
@@ -178,6 +190,7 @@ async def expand(
         ]
         ingredient_prices = await gw2.get_many("/commerce/prices", ingredients, PRICE_TTL)
         below: Counter[int] = Counter()
+        to_learn: dict[int, int] = {}  # recipe id -> crafted item id
         for id_, need in level.items():
             step = plan.steps.setdefault(id_, Step())
             take = min(pool[id_], need)
@@ -200,6 +213,8 @@ async def expand(
                     )
                 ):
                     step.action, step.recipe = recipe["action"], recipe
+                    if recipe.get("from_sheet") and recipe["id"] not in known:
+                        to_learn[recipe["id"]] = id_
                 else:
                     step.action = "buy" if id_ in buyable else "get"
             if step.recipe:
@@ -209,6 +224,16 @@ async def expand(
                     plan.uses[id_, x["type"], x["id"]] += x["count"] * crafts
                     if x["type"] == "Item":
                         below[x["id"]] += x["count"] * crafts
+        try:
+            sheets = await wiki.recipe_sheets(list(to_learn), on_fetch) if to_learn else {}
+        except WikiLimitReached, WikiUnavailable:
+            sheets, plan.wiki_incomplete = {}, True
+        for recipe_id, sheet in sheets.items():
+            # One sheet can teach several recipes.
+            if sheet not in plan.sheets:
+                plan.sheets.add(sheet)
+                plan.uses[to_learn[recipe_id], "Item", sheet] += 1
+                below[sheet] += 1
         if not below:
             break
         level = below
@@ -231,8 +256,9 @@ def tree(plan: Plan, item_id: int) -> dict:
         missing = need - have
         parts, currencies = [], Counter[int]()
         if missing and s.recipe:
-            for x in s.recipe["ingredients"]:
-                key = (id_, x["type"], x["id"])
+            # The recipe's ingredients, and its recipe sheet if it needs one.
+            for key in [k for k in plan.uses if k[0] == id_]:
+                _, type_, part = key
                 # The last place takes what is left, so the shares add up.
                 share = (
                     uses_left[key] if missing >= missing_left[id_] else plan.uses[key] * missing // (s.need - s.have)
@@ -240,10 +266,10 @@ def tree(plan: Plan, item_id: int) -> dict:
                 uses_left[key] -= share
                 if not share:
                     continue
-                if x["type"] == "Currency":
-                    currencies[x["id"]] += share
-                elif x["id"] in plan.steps:
-                    parts.append(node(x["id"], share))
+                if type_ == "Currency":
+                    currencies[part] += share
+                elif part in plan.steps:
+                    parts.append(node(part, share))
         missing_left[id_] -= missing
         return {"id": id_, "need": need, "have": have, "currencies": currencies, "parts": parts}
 
@@ -269,6 +295,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     Steps are the recipe tree in order: the item first, then each part followed by its ingredients, done steps
     included. An item used by several parts is listed under each with its share. cost is for the missing count, for
     made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
+    Recipe sheets for recipes the account does not know yet are parts of the steps that need them.
     The widget also has a shopping list and can show the plan at buy-order prices.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
@@ -282,9 +309,10 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     if {"account", "inventories"} <= permissions:
         for (id_, _), count in (await owned_items(ctx)).items():
             pool[id_] += count
+    known = set(await account_get(ctx, "/account/recipes")) if {"account", "unlocks"} <= permissions else set()
     on_fetch = wiki_counter(ctx.deps, WIKI_FETCHES_PER_BATCH_CALL)
     # Crafting or buying a part can depend on the prices, so each price mode has its own plan.
-    plans = {mode: await expand(gw2, wiki, item_id, pool.copy(), on_fetch, mode) for mode in MODES}
+    plans = {mode: await expand(gw2, wiki, item_id, pool.copy(), on_fetch, mode, known) for mode in MODES}
 
     # Costs, as get_prices and item_sources work them out.
     def missing_of(plan: Plan, action: str) -> list[int]:
@@ -408,6 +436,11 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         notes.append("The API key lacks the inventories permission, so owned items are not counted.")
     if "wallet" not in permissions:
         notes.append("The API key lacks the wallet permission, so the currencies you have are not shown.")
+    if "unlocks" not in permissions and any(plan.sheets for plan in plans.values()):
+        notes.append(
+            "The API key lacks the unlocks permission, so recipes you already know are not checked and their recipe "
+            "sheets are counted."
+        )
     if any(_by_chance(s.recipe) and s.need > s.have for plan in plans.values() for s in plan.steps.values()):
         notes.append(CHANCE_NOTE)
     if wiki_incomplete:

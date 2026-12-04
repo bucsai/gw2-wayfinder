@@ -239,6 +239,21 @@ async def test_forge_recipes_prefer_average_recipes_and_skip_unknown_ingredients
 
 
 @respx.mock
+async def test_recipe_sheets_by_recipe_id(wiki):
+    route = respx.get(API_URL).respond(
+        200,
+        json=ask(
+            {
+                "Gift of Metal#recipe1": {"Has recipe id": [6074], "Has game id": [9615]},
+                "Lump of Mithrillium#recipe1": {"Has recipe id": [7319], "Has game id": []},
+            }
+        ),
+    )
+    assert await wiki.recipe_sheets([6074, 7319]) == {6074: 9615}
+    assert "|?Learned from recipe sheet.Has game id" in route.calls.last.request.url.params["query"]
+
+
+@respx.mock
 async def test_ask_follows_continue_offset(wiki):
     route = respx.get(API_URL)
     route.side_effect = [
