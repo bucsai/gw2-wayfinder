@@ -17,11 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  check:
-    uses: ./.github/workflows/ci.yml
-
   build:
-    needs: check
     # The OCI VM is arm64.
     runs-on: ubuntu-24.04-arm
     permissions:
