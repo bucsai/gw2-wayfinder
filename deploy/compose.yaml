@@ -1,0 +1,32 @@
+# Production. deploy.sh starts the app; the host's cloudflared routes the site to 127.0.0.1:8000.
+# Datasette runs only while reviewing: docker compose --profile debug up -d datasette
+
+name: wayfinder
+
+services:
+  app:
+    image: ghcr.io/bucsai/gw2-wayfinder:${WAYFINDER_TAG:-latest}
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      USER_ID_SECRET: ${USER_ID_SECRET}
+    volumes:
+      - wayfinder-data:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  # The volume is writable only so SQLite can create its WAL index; Datasette reads with mode=ro connections.
+  # Same uid as the app, so files SQLite creates stay usable by the app.
+  datasette:
+    image: datasetteproject/datasette:0.65.6
+    command: datasette /data/transcripts.db --metadata /review/metadata.yml --host 0.0.0.0 --port 8001
+    user: "1000:1000"
+    volumes:
+      - wayfinder-data:/data
+      - ./review:/review:ro
+    ports:
+      - "127.0.0.1:8001:8001"
+    profiles: [debug]
+
+volumes:
+  wayfinder-data:
