@@ -154,7 +154,7 @@
 .plan .quest .title:hover { color: var(--gold); }
 .plan .quest.locked .title { color: var(--muted); }
 /* Done quests like completed achievements in the game: a wash of color from behind the tile and a Completed label.
-   --wash is gold. */
+   --wash is the icon's color, set by plan.js, else gold. */
 .plan .quest.done {
   padding-left: var(--space-2); border-radius: var(--radius-sm);
   background: linear-gradient(to right, color-mix(in srgb, var(--wash, var(--gold)) 35%, transparent), transparent 70%);

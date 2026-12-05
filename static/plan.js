@@ -112,7 +112,9 @@ function questItem(q, goal, currencyNames, expanded) {
   body.append(title, q.done ? element("div", "completed", "Completed") : tags);
   if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
   body.append(list);
-  item.append(tile(q.id, finished, q.objectives.length, status), body);
+  const box = tile(q.id, finished, q.objectives.length, status);
+  item.append(box, body);
+  if (q.done) washFromIcon(box.querySelector("img"), item);
   if (!status) {
     const count = q.need - q.have;
     const verb = q.make === "obtain" ? "get" : "make";
@@ -168,6 +170,30 @@ function tile(id, done, all, status) {
   fill.style.height = `${share}%`;
   box.append(icon("item", id, ""), fill, element("span", "num", status === "done" ? "✓" : `${done}/${all}`));
   return box;
+}
+
+// Sets --wash, the color of a done quest, to the icon's main color, as completed achievements in the game have. Pixels
+// count by how colorful they are, so grey and dark edges don't make it muddy, and the color is brightened.
+function washFromIcon(img, quest) {
+  img?.addEventListener("load", () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 16;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(img, 0, 0, 16, 16);
+    const data = context.getImageData(0, 0, 16, 16).data;
+    const sum = [0, 0, 0];
+    let weights = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const [r, g, b, a] = data.slice(i, i + 4);
+      const weight = ((Math.max(r, g, b) - Math.min(r, g, b)) / 255) ** 2 * (a / 255);
+      [r, g, b].forEach((v, c) => (sum[c] += v * weight));
+      weights += weight;
+    }
+    if (weights < 1) return;
+    const color = sum.map((v) => v / weights);
+    const scale = 220 / Math.max(...color);
+    quest.style.setProperty("--wash", `rgb(${color.map((v) => Math.round(Math.min(255, v * scale))).join(" ")})`);
+  });
 }
 
 // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
