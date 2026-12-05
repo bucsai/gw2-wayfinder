@@ -1,5 +1,5 @@
-// The legendary plan widget, drawn from the data of the plan_legendary tool: a header like an achievement, the totals,
-// and the plan as a quest log. Each made part is a quest with its objectives in order: items to buy or get, parts
+// The legendary plan widget, drawn from the data of the plan_legendary tool: a header like an achievement with the
+// costs, and the plan as a quest log. Each made part is a quest with its objectives in order: items to buy or get, parts
 // made by other quests, then making it. The first quest that can be started is the next step. A toggle switches
 // between the plans at instant-buy and buy-order prices, which can differ in what is crafted and what is bought.
 // Coins come from answer.js, askAbout from app.js.
@@ -16,7 +16,7 @@ function planWidget(plan) {
   prices.setAttribute("aria-label", "Trading Post prices");
   let headTile = element("div");
   const head = withContent(element("div", "plan-head"), headTile, headSlot, prices);
-  const totalsSlot = element("div", "table");
+  const costSlot = element("div");
   const logSlot = element("div");
   const priceButtons = [["Instant buy", "instant"], ["Buy orders", "order"]].map(([label, mode]) => {
     const button = element("button", "", label);
@@ -29,38 +29,32 @@ function planWidget(plan) {
       const next = tile(tree.id, done, view.quests.length, done === view.quests.length ? "done" : "");
       headTile.replaceWith(next);
       headTile = next;
-      totalsSlot.replaceChildren(totalsTable(view.totals));
+      costSlot.replaceChildren(...costLines(view.totals, currencyNames));
       logSlot.replaceChildren(...questLog(view, tree.name, currencyNames));
     });
     return button;
   });
   prices.append(...priceButtons);
-  headSlot.append(element("div", "eyebrow", "Obtaining"), withContent(element("h3"), tree.name));
+  headSlot.append(element("div", "eyebrow", "Obtaining"), withContent(element("h3"), tree.name), costSlot);
   section.append(head);
   if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
-  section.append(totalsSlot, logSlot);
+  section.append(logSlot);
   priceButtons[0].click();
   for (const note of plan.notes ?? []) section.append(element("p", "note", note));
   return section;
 }
 
-// What the plan costs. With the wallet, also what is still missing.
-function totalsTable(totals) {
-  const table = element("table", "plan-totals");
-  const known = totals.some((c) => c.have !== undefined);
-  const value = (c, count) => (c.id === 1 ? gold(count) : amount(count, c.id, c.name));
-  if (known) table.createTHead().append(cell("tr", cell("td"), cell("th", "Need"), cell("th", "Missing")));
-  table.createTBody().append(...totals.map((c) => {
-    const row = cell("tr", cell("th", c.name));
-    row.append(cell("td", value(c, c.need)));
-    if (known) {
-      const missing = c.missing ? cell("td", "−", value(c, c.missing)) : cell("td", "✓");
-      missing.className = c.missing ? "short" : "enough";
-      row.append(missing);
-    }
-    return row;
-  }));
-  return table;
+// What the plan costs. With the wallet, also what is still missing, or that it is enough.
+function costLines(totals, currencyNames) {
+  const by = (key) => Object.fromEntries(totals.filter((c) => c[key]).map((c) => [c.id, c[key]]));
+  const lines = [withContent(element("p", "cost-line"), "Costs ", cost(by("need"), currencyNames))];
+  if (totals.some((c) => c.have !== undefined)) {
+    const missing = by("missing");
+    lines.push(Object.keys(missing).length
+      ? withContent(element("p", "cost-line short"), "Missing ", cost(missing, currencyNames))
+      : element("p", "cost-line enough", "Your wallet covers it"));
+  }
+  return lines;
 }
 
 // The next step, then the other quests that can be started, the locked ones, everything to buy at once and the done
@@ -152,7 +146,7 @@ function objective(o, q, currencyNames) {
     text.append(`Buy ${count}`);
     where("Trading Post");
   } else if (o.kind === "vendor") {
-    text.append(`Buy ${count} from ${o.where}`);
+    text.append(`Buy ${count} `, wikiLink(o.where));
   } else if (o.kind === "get") {
     text.append(`Get ${count}`);
     if (o.where) where(o.where);
@@ -160,8 +154,9 @@ function objective(o, q, currencyNames) {
     text.append(o.name);
     if (waiting) where("from its quest");
   } else {
-    const how = { forge: "Combine them in the Mystic Forge", exchange: `Exchange them with ${q.source}` };
-    text.append(how[q.make] ?? `Craft it as ${q.source}`);
+    if (q.make === "forge") text.append("Combine them in the Mystic Forge");
+    else if (q.make === "exchange") text.append("Exchange them ", wikiLink(q.source));
+    else text.append(`Craft it as ${q.source}`);
   }
   const right = element("span", "count");
   if (o.cost && Object.keys(o.cost).length && !done) right.append(cost(o.cost, currencyNames));
@@ -169,8 +164,6 @@ function objective(o, q, currencyNames) {
     right.append(right.childNodes.length ? " · " : "", `${o.have.toLocaleString()}/${o.need.toLocaleString()}`);
   }
   li.append(element("span", "box", done ? "✓" : ""), text, right);
-  const vendor = o.kind === "vendor" ? o.where : q.make === "exchange" && o.kind === "make" ? q.source : "";
-  if (vendor) li.append(wikiLink(vendor));
   return li;
 }
 
@@ -185,29 +178,30 @@ function tile(id, done, all, status) {
 }
 
 // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
-// Trading Post last, since its prices change. Items by name within each. The totals above give the sum. Vendor rows
-// link to the vendor's wiki page, which shows where the vendor is on a map.
+// Trading Post last, since its prices change. Items by name within each. Vendor names link to the vendor's wiki page,
+// which shows where the vendor is on a map.
 function shoppingList(shopping, currencyNames) {
   const byName = (a, b) => a.name.localeCompare(b.name);
   const tradingPost = [...shopping.trading_post].sort(byName);
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
-  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "Cost"), cell("th", "From"), cell("td")));
-  const row = (item, from, itemCost, items = [], ask = "") => {
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "Cost"), cell("th", "From")));
+  const row = (item, from, itemCost, items = []) => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name);
-    return cell("tr", name, cell("td", cost(itemCost, currencyNames, items)), cell("td", from), cell("td", ask));
+    return cell("tr", name, cell("td", cost(itemCost, currencyNames, items)), cell("td", from));
   };
   shop.createTBody().append(
-    ...vendors.map((item) => row(item, item.vendor, item.cost, item.items, wikiLink(item.vendor))),
+    ...vendors.map((item) => row(item, wikiLink(item.vendor), item.cost, item.items)),
     ...tradingPost.map((item) => row(item, "Trading Post", { 1: item.price * item.count })),
   );
   return withContent(element("div", "table"), shop);
 }
 
-// Vendor names are wiki page titles, such as Dungeon Armor and Weapons/Crucible of Eternity.
+// A vendor's name, linked to its wiki page. Vendor names are wiki page titles, such as Dungeon Armor and
+// Weapons/Crucible of Eternity.
 function wikiLink(title) {
-  const link = element("a", "ask", "Wiki");
+  const link = element("a", "vendor", title);
   link.href = `https://wiki.guildwars2.com/wiki/${encodeURIComponent(title.replaceAll(" ", "_")).replaceAll("%2F", "/")}`;
   link.target = "_blank";
   link.rel = "noopener";
