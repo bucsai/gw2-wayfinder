@@ -88,6 +88,29 @@ function askAbout(message) {
   $("chat-form").requestSubmit();
 }
 
+const TOOL_STATUS = {
+  account_overview: "Checking your account…",
+  list_characters: "Checking your characters…",
+  character_details: "Opening the Hero panel…",
+  wallet: "Checking your wallet…",
+  find_in_account: "Searching your bank and inventories…",
+  trading_post_orders: "Checking your Trading Post orders…",
+  achievement_progress: "Opening the Achievements panel…",
+  wizards_vault: "Opening the Wizard's Vault…",
+  weekly_clears: "Checking your weekly clears…",
+  list_legendaries: "Opening the Legendary Armory…",
+  plan_legendary: "Planning your legendary…",
+  item_sources: "Checking vendors and achievements…",
+  get_items: "Looking up items…",
+  get_prices: "Checking Trading Post prices…",
+  get_recipes: "Checking recipes…",
+  get_achievements: "Looking up achievements…",
+  get_specializations: "Checking trait lines…",
+  get_skills: "Looking up skills…",
+  wiki_search: "Searching the wiki…",
+  wiki_page: "Reading the wiki…",
+};
+
 function setStatus(text) {
   $("status").hidden = !text;
   $("status").textContent = text || "";
@@ -100,7 +123,7 @@ async function postChat(message) {
 async function send(message) {
   addMessage("user").textContent = message;
   const reply = addMessage("assistant");
-  setStatus("Thinking…");
+  setStatus("Wayfinding…");
 
   let response = await postChat(message);
   if (response.status === 401) {
@@ -132,7 +155,7 @@ async function send(message) {
       } else if (event.plan) {
         addPlan(reply, event.plan);
       } else if (event.tool) {
-        setStatus(`Looking up ${event.tool.replaceAll("_", " ")}…`);
+        setStatus(TOOL_STATUS[event.tool] || "Wayfinding…");
       } else if (event.error) {
         reply.append(errorText(event.error));
       } else if (event.transcript) {
