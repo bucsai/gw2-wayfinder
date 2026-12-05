@@ -23,7 +23,6 @@ from app.tools import (
     account_get,
     coins,
     find_recipes,
-    item_names,
     tool,
     wiki_counter,
 )
@@ -40,6 +39,7 @@ from app.wiki import WikiClient, WikiUnavailable
 
 MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
+GEAR = {"Weapon", "Armor", "Trinket", "Back"}  # item types of parts such as precursors, which get their own quest
 COIN = 1  # currency id of gold, silver and copper
 MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
 MADE = ("craft", "forge", "exchange")  # recipe actions that make an item, each a quest in the widget
@@ -337,17 +337,18 @@ def tree(plan: Plan, item_id: int) -> dict:
 
 
 def quests(root: dict) -> list[dict]:
-    """The made places of a widget tree as quests, in recipe order with parts first. A quest's objectives are what it
-    takes: items to buy or get, the items a vendor wants before its offer, parts made by other quests, then making it.
-    Costs are the objectives' own, so the quests add up to the totals. A quest waiting on another quest is locked.
+    """The made places and gear parts of a widget tree as quests, in recipe order with parts first. A quest's
+    objectives are what it takes: items to buy or get, the items a vendor wants before its offer, parts from other
+    quests, then making it. A gear part, such as a precursor, is a quest of getting it. Costs are the objectives' own,
+    so the quests add up to the totals. A quest waiting on another quest is locked.
     """
     found: list[dict] = []
 
-    def objectives(parts: list[dict]) -> list[dict]:
+    def objectives(parts: list[dict], as_parts: bool = True) -> list[dict]:
         steps = []
         for p in parts:
             o = {"id": p["id"], "name": p["name"], "have": p["have"], "need": p["need"]}
-            if p["make"] or p["done"]:
+            if as_parts and (p["make"] or p["gear"] or p["done"]):
                 steps.append(o | {"kind": "part"})
             elif p["how"].startswith("Vendor: "):
                 # The items the vendor wants come first, then the offer at its own cost.
@@ -363,10 +364,14 @@ def quests(root: dict) -> list[dict]:
     def visit(n: dict) -> None:
         for p in n["parts"]:
             visit(p)
-        if not n["make"]:
+        if not n["make"] and not n["gear"]:
             return
-        steps = objectives(n["parts"])
-        if not n["done"]:
+        if not n["make"]:
+            steps = [] if n["done"] else objectives([n], as_parts=False)
+            n = n | {"make": "obtain"}
+        else:
+            steps = objectives(n["parts"])
+        if n["make"] != "obtain" and not n["done"]:
             own = Counter(n["cost"]) - sum((Counter(p["cost"]) for p in n["parts"]), Counter())
             steps.append({"kind": "make", "cost": dict(own)})
         cost = sum((Counter(o.get("cost", {})) for o in steps), Counter())
@@ -430,7 +435,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     def missing_of(plan: Plan, action: str) -> list[int]:
         return [i for i, s in plan.steps.items() if s.action == action and s.need > s.have]
 
-    names = await item_names(gw2, {i for plan in plans.values() for i in plan.steps})
+    items = await gw2.get_many("/items", {i for plan in plans.values() for i in plan.steps}, STATIC_TTL)
+    names = {i: x["name"] for i, x in items.items()}
     to_get = list(dict.fromkeys(i for plan in plans.values() for i in missing_of(plan, "get")))
     prices = await gw2.get_many(
         "/commerce/prices", [i for p in plans.values() for i in missing_of(p, "buy")], PRICE_TTL
@@ -507,6 +513,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             recipe = plan.steps[id_].recipe or {}
             made = recipe.get("action") in MADE
             node |= {"make": recipe["action"] if made else "", "source": recipe["source"] if made else ""}
+            node["gear"] = id_ != item_id and items.get(id_, {}).get("type") in GEAR
             return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
         widget_tree, total = build(tree(plan, item_id), 0)

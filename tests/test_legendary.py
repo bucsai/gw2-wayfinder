@@ -608,3 +608,18 @@ async def test_item_sources_says_when_the_wiki_is_down(gw2):
     result = await item_sources(ctx_for(gw2, DownWiki()), [4], {4: 1})
     assert [i["item"] for i in result["items"]] == ["Ore"]
     assert any("missing for now" in n for n in result["notes"])
+
+
+@respx.mock
+async def test_plan_gets_a_gear_part_in_its_own_quest(gw2):
+    items = ITEMS | {3: {"id": 3, "name": "Precursor", "type": "Weapon"}}
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/items": items}))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    gift, precursor, legend = returned.metadata["plan"]["instant"]["quests"]
+    assert (precursor["make"], precursor["needs"], precursor["cost"]) == ("obtain", [], {1: 100})
+    assert precursor["objectives"] == [
+        {"id": 3, "name": "Precursor", "have": 0, "need": 1, "kind": "buy", "cost": {1: 100}},
+    ]
+    assert legend["needs"] == ["Gift", "Precursor"]
+    assert legend["cost"] == {1: 200}  # 2 Ore, now that the Precursor has its own quest

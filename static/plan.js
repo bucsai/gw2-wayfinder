@@ -115,7 +115,8 @@ function questItem(q, goal, currencyNames, expanded) {
   item.append(tile(q.id, finished, q.objectives.length, status), body);
   if (!status) {
     const count = q.need - q.have;
-    item.append(askButton("Ask how to do this quest", `How do I make ${count} ${q.name} for ${goal}?`));
+    const verb = q.make === "obtain" ? "get" : "make";
+    item.append(askButton("Ask how to do this quest", `How do I ${verb} ${count} ${q.name} for ${goal}?`));
   }
   return item;
 }
@@ -123,7 +124,7 @@ function questItem(q, goal, currencyNames, expanded) {
 function questTitle(q) {
   const count = q.done ? q.need : q.need - q.have;
   const name = count > 1 ? `${count.toLocaleString()} ${q.name}` : q.name;
-  return q.make === "exchange" ? `Exchange for ${name}` : `Craft ${name}`;
+  return { exchange: `Exchange for ${name}`, obtain: `Obtain ${name}` }[q.make] ?? `Craft ${name}`;
 }
 
 // An objective: a checkbox, what to do and where, and its cost. Parts that another quest makes wait on it,
