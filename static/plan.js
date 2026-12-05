@@ -1,7 +1,8 @@
-// The legendary plan widget, drawn from the data of the plan_legendary tool: totals, progress, and in two tabs the
-// steps as a tree and a shopping list. A toggle switches between the plans at instant-buy and buy-order prices,
-// which can differ in what is crafted and what is bought. Each open step has a button that asks Wayfinder how to do
-// it, and each vendor row a link to the vendor's wiki page. Coins come from answer.js, ask from app.js.
+// The legendary plan widget, drawn from the data of the plan_legendary tool: a header like an achievement, the totals,
+// and the plan as a quest log. Each made part is a quest with its objectives in order: items to buy or get, parts
+// made by other quests, then making it. The first quest that can be started is the next step. A toggle switches
+// between the plans at instant-buy and buy-order prices, which can differ in what is crafted and what is bought.
+// Coins come from answer.js, askAbout from app.js.
 
 function planWidget(plan) {
   const { tree } = plan.instant;
@@ -9,36 +10,14 @@ function planWidget(plan) {
   const section = element("section", "plan");
   section.setAttribute("aria-label", `Plan for ${tree.name}`);
 
-  const title = element("h3");
-  title.append(icon("item", tree.id, ""), " ", tree.name);
-  section.append(title);
-  if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
-
-  // Tabs on the left, the price toggle on the right. Only one tab shows at a time, to keep the widget small.
-  const totalsSlot = element("div", "table");
-  const progressSlot = element("div", "plan-progress");
-  const stepsPanel = element("div", "plan-panel");
-  const listPanel = element("div", "plan-panel");
-  const tabs = element("div", "plan-tabs");
-  tabs.setAttribute("role", "tablist");
-  const tabButtons = [["Steps", stepsPanel], ["Shopping list", listPanel]].map(([label, panel]) => {
-    const button = element("button", "", label);
-    button.type = "button";
-    button.setAttribute("role", "tab");
-    button.addEventListener("click", () => {
-      for (const [other, otherPanel] of tabButtons) {
-        other.setAttribute("aria-selected", String(other === button));
-        otherPanel.hidden = other !== button;
-      }
-    });
-    return [button, panel];
-  });
-  tabs.append(...tabButtons.map(([button]) => button));
-  tabButtons[0][0].click();
-
+  const headSlot = element("div");
   const prices = element("div", "plan-prices");
   prices.setAttribute("role", "group");
   prices.setAttribute("aria-label", "Trading Post prices");
+  let headTile = element("div");
+  const head = withContent(element("div", "plan-head"), headTile, headSlot, prices);
+  const totalsSlot = element("div", "table");
+  const logSlot = element("div");
   const priceButtons = [["Instant buy", "instant"], ["Buy orders", "order"]].map(([label, mode]) => {
     const button = element("button", "", label);
     button.type = "button";
@@ -46,15 +25,20 @@ function planWidget(plan) {
     button.addEventListener("click", () => {
       priceButtons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
       const view = plan[mode];
+      const done = view.quests.filter((q) => q.done).length;
+      const next = tile(tree.id, done, view.quests.length, done === view.quests.length ? "done" : "");
+      headTile.replaceWith(next);
+      headTile = next;
       totalsSlot.replaceChildren(totalsTable(view.totals));
-      progressSlot.replaceChildren(...progressBar(view.tree));
-      stepsPanel.replaceChildren(...stepTree(view.tree, currencyNames));
-      listPanel.replaceChildren(shoppingList(view.shopping, currencyNames));
+      logSlot.replaceChildren(...questLog(view, tree.name, currencyNames));
     });
     return button;
   });
   prices.append(...priceButtons);
-  section.append(totalsSlot, progressSlot, withContent(element("div", "plan-bar"), tabs, prices), stepsPanel, listPanel);
+  headSlot.append(element("div", "eyebrow", "Obtaining"), withContent(element("h3"), tree.name));
+  section.append(head);
+  if (plan.in_legendary_armory) section.append(element("p", "note", "It is already in your legendary armory."));
+  section.append(totalsSlot, logSlot);
   priceButtons[0].click();
   for (const note of plan.notes ?? []) section.append(element("p", "note", note));
   return section;
@@ -79,70 +63,125 @@ function totalsTable(totals) {
   return table;
 }
 
-function progressBar(tree) {
-  const steps = flatten(tree);
-  const done = steps.filter((step) => step.done).length;
-  const progress = document.createElement("progress");
-  progress.max = steps.length;
-  progress.value = done;
-  progress.setAttribute("aria-label", "Steps done");
-  return [progress, `${done} of ${steps.length} steps done`];
+// The next step, then the other quests that can be started, the locked ones, everything to buy at once and the done
+// ones. Quests are in recipe order with parts first, the order the owned items are counted in.
+function questLog(view, goal, currencyNames) {
+  const open = view.quests.filter((q) => !q.done);
+  const available = open.filter((q) => !q.needs.length);
+  const locked = open.filter((q) => q.needs.length);
+  const done = view.quests.filter((q) => q.done);
+  const quest = (q, expanded = false) => questItem(q, goal, currencyNames, expanded);
+  const log = [];
+  if (available.length) {
+    log.push(withContent(element("div", "next"), element("div", "eyebrow", "Next step"), quest(available[0], true)));
+  }
+  if (available.length > 1) log.push(group("Available", available.slice(1).map((q) => quest(q)), true));
+  if (locked.length) log.push(group("Locked", locked.map((q) => quest(q)), true));
+  if (open.length) {
+    const total = cost(Object.fromEntries(view.totals.map((c) => [c.id, c.need])), currencyNames);
+    log.push(group("Buy everything at once", [shoppingList(view.shopping, currencyNames)], false, total));
+  }
+  if (done.length) log.push(group("Done", done.map((q) => quest(q)), false));
+  return log;
 }
 
-// The expand and collapse buttons and the tree. Only the first level is open at first, so the next steps show
-// without scrolling.
-function stepTree(tree, currencyNames) {
-  const toggles = [];
-  const controls = element("div", "plan-controls");
-  for (const [label, open] of [["Expand all", true], ["Collapse all", false]]) {
-    const button = element("button", "link", label);
-    button.type = "button";
-    button.addEventListener("click", () => toggles.forEach((set) => set(open)));
-    controls.append(button);
-  }
-
-  const step = (node, depth = 0) => {
-    const li = document.createElement("li");
-    const line = element("div", node.done ? "step done" : "step");
-    li.append(line);
-    const mark = element("span", "mark", node.done ? "✓" : "");
-    mark.title = node.done ? "Done" : "To do";
-    // The icon and name on the first line, have/need, how, cost and the parts button as tags below them.
-    const name = element("span", "name");
-    const label = element("span", "with-icon");
-    // Long names wrap on phones. The no-break space keeps the icon with the first word.
-    label.append(icon("item", node.id, ""), " ", node.name);
-    const details = element("span", "details");
-    details.append(element("span", "count", `${node.have}/${node.need}`));
-    if (node.how && !node.done) details.append(element("span", "how", node.how));
-    if (Object.keys(node.cost).length) details.append(cost(node.cost, currencyNames));
-    if (node.parts.length) {
-      const list = element("ul");
-      list.append(...node.parts.map((part) => step(part, depth + 1)));
-      const toggle = element("button", "parts");
-      toggle.type = "button";
-      const set = (open) => {
-        list.hidden = !open;
-        toggle.setAttribute("aria-expanded", String(open));
-        toggle.textContent = open ? "Collapse" : "Expand";
-        toggle.setAttribute("aria-label", `${toggle.textContent} the parts of ${node.name}`);
-      };
-      set(depth === 0);
-      toggle.addEventListener("click", () => set(list.hidden));
-      toggles.push(set);
-      details.append(toggle);
-      li.append(list);
-    }
-    name.append(label, details);
-    line.append(mark, name);
-    if (!node.done) {
-      const verb = node.parts.length ? "make" : "get";
-      const question = `How do I ${verb} ${node.need - node.have} ${node.name} for ${tree.name}?`;
-      line.append(askButton("Ask how to do this step", question));
-    }
-    return li;
+// A group of quests under a header that folds it.
+function group(label, content, open, extra) {
+  const header = element("button");
+  header.type = "button";
+  const count = label === "Buy everything at once" ? "" : ` (${content.length})`;
+  header.append(label + count);
+  if (extra) header.append(extra);
+  const body = withContent(element("div"), ...content);
+  const set = (show) => {
+    body.hidden = !show;
+    header.setAttribute("aria-expanded", String(show));
   };
-  return [controls, withContent(element("ul", "plan-tree"), step(tree))];
+  set(open);
+  header.addEventListener("click", () => set(body.hidden));
+  return withContent(element("div", "group"), header, body);
+}
+
+// A quest: its tile, title, where and cost, and the objectives, which its title shows and hides.
+function questItem(q, goal, currencyNames, expanded) {
+  const locked = q.needs.length > 0;
+  const status = q.done ? "done" : locked ? "locked" : "";
+  const objectives = q.objectives.map((o) => objective(o, q, currencyNames));
+  const finished = q.done ? q.objectives.length : q.objectives.filter((o) => o.have >= o.need).length;
+  const item = element("div", `quest ${status}`);
+  const body = element("div", "body");
+  const title = element("button", "title", questTitle(q));
+  title.type = "button";
+  const list = withContent(element("ol"), ...objectives);
+  const set = (show) => {
+    list.hidden = !show;
+    title.setAttribute("aria-expanded", String(show));
+  };
+  set(expanded && objectives.length > 0);
+  if (objectives.length) title.addEventListener("click", () => set(list.hidden));
+  const tags = element("div", "tags");
+  if (q.how) tags.append(element("span", "", q.how));
+  if (Object.keys(q.cost).length) tags.append(cost(q.cost, currencyNames));
+  body.append(title, tags);
+  if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
+  body.append(list);
+  item.append(tile(q.id, finished, q.objectives.length, status), body);
+  if (!status) {
+    const count = q.need - q.have;
+    item.append(askButton("Ask how to do this quest", `How do I make ${count} ${q.name} for ${goal}?`));
+  }
+  return item;
+}
+
+function questTitle(q) {
+  const count = q.done ? q.need : q.need - q.have;
+  const name = count > 1 ? `${count.toLocaleString()} ${q.name}` : q.name;
+  return q.make === "exchange" ? `Exchange for ${name}` : `Craft ${name}`;
+}
+
+// An objective: a checkbox, what to do and where, and its cost and count. Parts that another quest makes wait on it.
+function objective(o, q, currencyNames) {
+  const missing = (o.need ?? 0) - (o.have ?? 0);
+  const done = o.kind !== "make" && missing <= 0;
+  const waiting = o.kind === "part" && !done;
+  const li = element("li", done ? "done" : waiting ? "waiting" : "");
+  const text = element("span");
+  const where = (value) => text.append(" ", element("span", "where", value));
+  const count = `${missing.toLocaleString()} ${o.name}`;
+  if (o.kind === "buy") {
+    text.append(`Buy ${count}`);
+    where("Trading Post");
+  } else if (o.kind === "vendor") {
+    text.append(`Buy ${count} from ${o.where}`);
+  } else if (o.kind === "get") {
+    text.append(`Get ${count}`);
+    if (o.where) where(o.where);
+  } else if (o.kind === "part") {
+    text.append(o.name);
+    if (waiting) where("from its quest");
+  } else {
+    const how = { forge: "Combine them in the Mystic Forge", exchange: `Exchange them with ${q.source}` };
+    text.append(how[q.make] ?? `Craft it as ${q.source}`);
+  }
+  const right = element("span", "count");
+  if (o.cost && Object.keys(o.cost).length && !done) right.append(cost(o.cost, currencyNames));
+  if (o.kind !== "make") {
+    right.append(right.childNodes.length ? " · " : "", `${o.have.toLocaleString()}/${o.need.toLocaleString()}`);
+  }
+  li.append(element("span", "box", done ? "✓" : ""), text, right);
+  const vendor = o.kind === "vendor" ? o.where : q.make === "exchange" && o.kind === "make" ? q.source : "";
+  if (vendor) li.append(wikiLink(vendor));
+  return li;
+}
+
+// The item's icon filled from the bottom by the share done, with the count over it.
+function tile(id, done, all, status) {
+  const box = element("div", `tile ${status}`);
+  const share = all ? Math.round((done / all) * 100) : 0;
+  const fill = element("div", share ? "fill" : "fill empty");
+  fill.style.height = `${share}%`;
+  box.append(icon("item", id, ""), fill, element("span", "num", status === "done" ? "✓" : `${done}/${all}`));
+  return box;
 }
 
 // Every item to buy once, with its count over all steps. Vendors come first, so each is visited once, and the
@@ -186,10 +225,6 @@ function askButton(title, question) {
 
 function cell(tag, ...content) {
   return withContent(element(tag), ...content);
-}
-
-function flatten(node) {
-  return [node, ...node.parts.flatMap(flatten)];
 }
 
 function element(tag, className = "", text = "") {

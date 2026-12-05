@@ -220,6 +220,32 @@ async def test_plan_legendary_costs_steps_and_sends_the_plan_to_the_page(gw2):
         {"id": 6, "name": "Shard", "have": 0, "need": 3, "count": 3, "vendor": "Trader", "cost": {1: 150}, "items": []},
     ]
 
+    # Quests: the Gift first, then the Legend, which waits on it. Their costs add up to the totals.
+    gift, legend = plan["instant"]["quests"]
+    assert (gift["name"], gift["make"], gift["source"], gift["needs"]) == ("Gift", "craft", "Weaponsmith 400", [])
+    assert gift["objectives"] == [
+        {"id": 5, "name": "Ingot", "have": 4, "need": 10, "kind": "buy", "cost": {1: 600}},
+        {"id": 6, "name": "Shard", "have": 0, "need": 3, "kind": "vendor", "where": "Trader", "cost": {1: 150}},
+        {"kind": "make", "cost": {2: 100}},
+    ]
+    assert gift["cost"] == {1: 750, 2: 100}
+    assert (legend["name"], legend["make"], legend["needs"], legend["cost"]) == ("Legend", "forge", ["Gift"], {1: 200})
+    assert [(o["kind"], o.get("name")) for o in legend["objectives"]] == [
+        ("part", "Gift"), ("buy", "Precursor"), ("buy", "Ore"), ("make", None),
+    ]  # fmt: skip
+
+
+@respx.mock
+async def test_plan_shows_an_owned_part_that_cant_be_bought_as_a_done_quest(gw2):
+    account = {"/account/bank": [{"id": 2, "count": 1}], "/account/materials": [], "/account/inventory": []}
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    gift, legend = returned.metadata["plan"]["instant"]["quests"]
+    assert (gift["name"], gift["done"], gift["make"], gift["objectives"]) == ("Gift", True, "craft", [])
+    assert legend["needs"] == []
+    assert legend["objectives"][0] == {"id": 2, "name": "Gift", "have": 1, "need": 1, "kind": "part"}
+
 
 @respx.mock
 async def test_plan_chooses_the_forge_recipe_with_the_lowest_expected_cost(gw2):

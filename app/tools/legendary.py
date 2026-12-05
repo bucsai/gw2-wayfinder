@@ -42,6 +42,7 @@ MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 COIN = 1  # currency id of gold, silver and copper
 MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
+MADE = ("craft", "forge", "exchange")  # recipe actions that make an item, each a quest in the widget
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}", "vendor": "Vendor: {}"}
 SOURCES = {19677: "World Completion: Central Tyria"}  # items to get that the wiki data has no source for
 CHANCE_NOTE = (
@@ -241,6 +242,9 @@ async def expand(
             step.have += take
             missing_at[id_] = missing = need - take
             if not missing:
+                # Owned parts that can't be bought keep their recipe, so the quest log shows them as done quests.
+                if not step.recipe and id_ not in buyable and id_ in recipes:
+                    step.recipe = recipes[id_]
                 continue
             if not step.action:
                 recipe = recipes.get(id_)
@@ -332,6 +336,48 @@ def tree(plan: Plan, item_id: int) -> dict:
     return node(item_id, plan.steps[item_id].need)
 
 
+def quests(root: dict) -> list[dict]:
+    """The made places of a widget tree as quests, in recipe order with parts first. A quest's objectives are what it
+    takes: items to buy or get, the items a vendor wants before its offer, parts made by other quests, then making it.
+    Costs are the objectives' own, so the quests add up to the totals. A quest waiting on another quest is locked.
+    """
+    found: list[dict] = []
+
+    def objectives(parts: list[dict]) -> list[dict]:
+        steps = []
+        for p in parts:
+            o = {"id": p["id"], "name": p["name"], "have": p["have"], "need": p["need"]}
+            if p["make"] or p["done"]:
+                steps.append(o | {"kind": "part"})
+            elif p["how"].startswith("Vendor: "):
+                # The items the vendor wants come first, then the offer at its own cost.
+                steps += objectives(p["parts"])
+                own = Counter(p["cost"]) - sum((Counter(x["cost"]) for x in p["parts"]), Counter())
+                steps.append(o | {"kind": "vendor", "where": p["how"].removeprefix("Vendor: "), "cost": dict(own)})
+            elif p["how"] == "Trading Post":
+                steps.append(o | {"kind": "buy", "cost": p["cost"]})
+            else:
+                steps.append(o | {"kind": "get", "where": "" if p["how"] == "Get" else p["how"]})
+        return steps
+
+    def visit(n: dict) -> None:
+        for p in n["parts"]:
+            visit(p)
+        if not n["make"]:
+            return
+        steps = objectives(n["parts"])
+        if not n["done"]:
+            own = Counter(n["cost"]) - sum((Counter(p["cost"]) for p in n["parts"]), Counter())
+            steps.append({"kind": "make", "cost": dict(own)})
+        cost = sum((Counter(o.get("cost", {})) for o in steps), Counter())
+        waiting = [o["name"] for o in steps if o["kind"] == "part" and o["have"] < o["need"]]
+        quest = {k: n[k] for k in ("id", "name", "have", "need", "done", "make", "source", "how")}
+        found.append(quest | {"cost": dict(cost), "needs": waiting, "objectives": steps})
+
+    visit(root)
+    return found
+
+
 PLANNER_TOOLS: list[Tool[Deps]] = []
 
 
@@ -353,7 +399,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
     Recipe sheets for recipes the account does not know yet are parts of the steps that need them. Items a vendor
     wants in payment are parts of what it sells.
-    The widget also has a shopping list and can show the plan at buy-order prices.
+    The widget shows the plan as quests, one per made part, with the next one to do first. It also has a shopping list
+    and can show the plan at buy-order prices.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
@@ -405,7 +452,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         )
 
     def priced(plan: Plan, mode: str) -> dict:
-        """The plan's rows for the model, and its tree, totals and shopping list for the widget, at mode prices."""
+        """The plan's rows for the model, and its tree, quests, totals and shopping list for the widget, at mode
+        prices.
+        """
         missing = {i: max(0, s.need - s.have) for i, s in plan.steps.items()}
 
         def own_cost(n: dict, missing: int) -> tuple[Counter[int], str]:
@@ -454,6 +503,10 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             if cost:
                 row["cost"] = cost_text(cost)
             node = {"id": id_, "name": names.get(id_, str(id_)), "have": owned, "need": need, "done": owned >= need}
+            # make: how the item is made, if it is, also for done places.
+            recipe = plan.steps[id_].recipe or {}
+            made = recipe.get("action") in MADE
+            node |= {"make": recipe["action"] if made else "", "source": recipe["source"] if made else ""}
             return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
         widget_tree, total = build(tree(plan, item_id), 0)
@@ -475,7 +528,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             for v in vendor_items.values()
         ]
         shopping = {"trading_post": trading_post, "vendors": vendors}
-        return {"rows": rows, "tree": widget_tree, "totals": totals, "shopping": shopping}
+        view = {"rows": rows, "tree": widget_tree, "quests": quests(widget_tree), "totals": totals}
+        return view | {"shopping": shopping}
 
     views = {mode: priced(plan, mode) for mode, plan in plans.items()}
     instant = views["instant"]
