@@ -1,27 +1,30 @@
 // The legendary plan widget, drawn from the data of the plan_legendary tool: a header like an achievement with the
 // costs, and the plan as a quest log. Each made part is a quest with its objectives in order: items to buy or get, parts
 // made by other quests, then making it. The first quest that can be started is the next step. A toggle switches
-// between the plans at instant-buy and buy-order prices, which can differ in what is crafted and what is bought.
+// between the fastest plan (instant buy, buy tradable parts) and the cheapest (buy orders, craft when cheaper).
 // Coins come from answer.js, askAbout from app.js.
 
 function planWidget(plan) {
-  const { tree } = plan.instant;
-  const currencyNames = Object.fromEntries([...plan.instant.totals, ...plan.order.totals].map((c) => [c.id, c.name]));
+  const { tree } = plan.fast;
+  const currencyNames = Object.fromEntries([...plan.fast.totals, ...plan.cheap.totals].map((c) => [c.id, c.name]));
   const section = element("section", "plan");
   section.setAttribute("aria-label", `Plan for ${tree.name}`);
 
   const headSlot = element("div");
   const prices = element("div", "plan-prices");
   prices.setAttribute("role", "group");
-  prices.setAttribute("aria-label", "Trading Post prices");
+  prices.setAttribute("aria-label", "Plan");
   let headTile = element("div");
   const head = withContent(element("div", "plan-head"), headTile, headSlot, prices);
   const costSlot = element("div");
   const logSlot = element("div");
-  const priceButtons = [["Instant buy", "instant"], ["Buy orders", "order"]].map(([label, mode]) => {
+  const priceButtons = [["Fastest", "fast"], ["Cheapest", "cheap"]].map(([label, mode]) => {
     const button = element("button", "", label);
     button.type = "button";
-    button.title = mode === "instant" ? "Buy from the lowest sell listing" : "Place buy orders at the highest current one";
+    button.title =
+      mode === "fast"
+        ? "Buy tradable parts instantly from the lowest sell listing"
+        : "Place buy orders at the highest current one, and craft parts when that is cheaper";
     button.addEventListener("click", () => {
       priceButtons.forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
       const view = plan[mode];

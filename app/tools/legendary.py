@@ -41,7 +41,7 @@ MAX_DEPTH = 10
 GIFT_RARITIES = {"Exotic", "Ascended", "Legendary"}
 GEAR = {"Weapon", "Armor", "Trinket", "Back"}  # item types of parts such as precursors, which get their own quest
 COIN = 1  # currency id of gold, silver and copper
-MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
+MODES = ("fast", "cheap")  # fast: instant buy, buy tradable parts. cheap: buy orders, craft when cheaper.
 MADE = ("craft", "forge", "exchange")  # recipe actions that make an item, each a quest in the widget
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}", "vendor": "Vendor: {}"}
 ACHIEVEMENT_LEFT_SHOWN = 10
@@ -83,7 +83,7 @@ def _unit_price(p: dict | None, mode: str) -> int:
     """The Trading Post price of one item. Without buy orders, a buy order costs as much as buying instantly."""
     if not p:
         return 0
-    return p["buys"]["unit_price"] if mode == "order" and p["buys"]["unit_price"] else p["sells"]["unit_price"]
+    return p["buys"]["unit_price"] if mode == "cheap" and p["buys"]["unit_price"] else p["sells"]["unit_price"]
 
 
 def _cheaper_to_craft(recipe: dict, price: dict, prices: dict[int, dict], mode: str) -> bool:
@@ -203,17 +203,17 @@ async def expand(
     item_id: int,
     pool: Counter[int],
     on_fetch,
-    mode: str = "instant",
+    mode: str = "fast",
     known: Container[int] = (),
     wallet: dict[int, int] | None = None,
     elsewhere: Callable[[list[int]], Awaitable[Container[int]]] | None = None,
 ) -> Plan:
     """Walk the recipe tree level by level, so each level needs one batched wiki query.
 
-    The item itself is always made. Tradable parts are bought, unless the player owns something to craft them from or
-    their ingredients cost less at the mode's prices. Parts that can be neither made nor bought are bought from a
-    vendor, with the items the vendor wants as parts, unless elsewhere returns them as gotten another way. Other parts
-    are left to get.
+    The item itself is always made. Tradable parts are bought, unless the player owns something to craft them from or,
+    in the cheap mode, their ingredients cost less at buy-order prices. Parts that can be neither made nor bought are
+    bought from a vendor, with the items the vendor wants as parts, unless elsewhere returns them as gotten another
+    way. Other parts are left to get.
     A crafted part whose recipe is learned from a recipe sheet and not in known recipe ids gets the sheet as a part,
     once per plan.
     """
@@ -256,7 +256,7 @@ async def expand(
                         id_ == item_id
                         or id_ not in buyable
                         or any(pool[x["id"]] for x in recipe["ingredients"] if x["type"] == "Item")
-                        or _cheaper_to_craft(recipe, prices[id_], ingredient_prices, mode)
+                        or (mode == "cheap" and _cheaper_to_craft(recipe, prices[id_], ingredient_prices, mode))
                     )
                 ):
                     step.action, step.recipe = recipe["action"], recipe
@@ -406,12 +406,12 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     item_id is the item's id and name its name, such as "The Bifrost". A name that doesn't match the id is an error.
     Steps are the recipe tree in order: the item first, then each part followed by its ingredients, done steps
     included. An item used by several parts is listed under each with its share. cost is for the missing count, for
-    made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
+    made parts the sum of their ingredients, at instant-buy prices. Tradable parts are bought.
     Recipe sheets for recipes the account does not know yet are parts of the steps that need them. Items a vendor
     wants in payment are parts of what it sells. Parts from an unfinished achievement have achievement_left, what it
     still asks for, and their cost includes its items to buy.
     The widget shows the plan as quests, one per made part, with the next one to do first. It also has a shopping list
-    and can show the plan at buy-order prices.
+    and can show the cheapest plan instead: buy-order prices, with tradable parts crafted when that is cheaper.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
@@ -432,7 +432,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         """Items with a known source or an unfinished achievement that rewards them, which come before vendors."""
         return set(SOURCES).union(await item_achievements(ctx, ids, on_fetch))
 
-    # Crafting or buying a part can depend on the prices, so each price mode has its own plan.
+    # Each mode crafts and buys different parts, so each has its own plan.
     plans = {
         mode: await expand(gw2, wiki, item_id, pool.copy(), on_fetch, mode, known, have, elsewhere) for mode in MODES
     }
@@ -599,12 +599,12 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         return view | {"shopping": shopping}
 
     views = {mode: priced(plan, mode) for mode, plan in plans.items()}
-    instant = views["instant"]
-    result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": instant["rows"]}
+    fast = views["fast"]
+    result: dict[str, Any] = {"item": root["name"], "id": item_id, "steps": fast["rows"]}
     result["totals"] = [
         {"currency": t["name"]}
         | {k: coins(v) if t["id"] == COIN else v for k, v in t.items() if k not in ("id", "name")}
-        for t in instant["totals"]
+        for t in fast["totals"]
     ]
     if {"account", "inventories", "unlocks"} <= permissions:
         armory = await account_get(ctx, "/account/legendaryarmory")
