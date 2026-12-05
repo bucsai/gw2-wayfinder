@@ -439,6 +439,16 @@ async def test_legendaries_are_listed_once_and_cached(wiki):
     )
 
 
+@respx.mock
+async def test_network_errors_pause(wiki):
+    route = respx.get(API_URL).mock(side_effect=httpx.ConnectError("down"))
+    with pytest.raises(WikiUnavailable):
+        await wiki.page("a")
+    with pytest.raises(WikiUnavailable):
+        await wiki.page("b")
+    assert route.call_count == 1
+
+
 @pytest.mark.parametrize(("header", "pause"), [("soon", DEFAULT_PAUSE), ("1", 5), ("9999", 600)])
 async def test_retry_after_is_kept_within_bounds(header, pause):
     assert _retry_after(httpx.Response(503, headers={"Retry-After": header})) == pause
