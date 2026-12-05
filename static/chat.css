@@ -67,12 +67,12 @@
 .answer li.task li.task::before {
   content: ""; position: absolute; left: -0.6em; top: 0.75em; width: 0.6em; border-top: 1px solid var(--line);
 }
-:is(.answer, .plan) .toggle {
+.answer .toggle {
   position: absolute; left: 0; top: 0.1em; width: 1.2em; height: 1.2em; padding: 0;
   border: 0; background: none; color: var(--gold); font: inherit; line-height: 1; cursor: pointer;
 }
-:is(.answer, .plan) button.toggle::before { content: "▸"; }
-:is(.answer, .plan) .toggle[aria-expanded="true"]::before { content: "▾"; }
+.answer .toggle::before { content: "▸"; }
+.answer .toggle[aria-expanded="true"]::before { content: "▾"; }
 .answer li.task input[type=checkbox] {
   appearance: none; display: inline-grid; place-content: center; width: 1em; height: 1em; margin: 0 0.4em 0 0;
   vertical-align: -0.12em; border: 1px solid var(--gold); border-radius: 3px;
@@ -132,15 +132,37 @@
 .plan-shopping tbody th { color: inherit; }
 .plan-controls { display: flex; gap: var(--space-4); margin: var(--space-2) 0; }
 .plan ul { margin: 0; padding: 0; list-style: none; }
-.plan ul ul { margin-left: 0.6em; padding-left: 0.6em; border-left: 1px solid var(--line); }
-.plan .step { display: flex; align-items: start; gap: var(--space-2); padding: 3px 0; }
-.plan .toggle { position: static; flex: none; margin-top: 0.15em; }
+/* Tree lines. The marks of the parts sit in a column with a line between them, and a bend joins the parent's mark to
+   the left side of the first part's mark. A mark is 0.8em square, its middle 0.4em from the left of its step and
+   3px + 0.76em from the top. The lines are 2px wide, so --mark-x is 1px left of the middle. They stop at the marks,
+   since an open mark is see-through. Pieces that meet overlap by 1px, so rounding leaves no gap, and the color is
+   opaque, so overlaps don't show. */
+.plan {
+  --mark-x: calc(0.4em - 1px);
+  --tree-line: light-dark(color-mix(in srgb, var(--gold) 70%, var(--surface)), color-mix(in srgb, var(--gold) 45%, var(--surface)));
+}
+.plan ul ul { position: relative; margin-left: 1.2em; }
+.plan ul ul > li { position: relative; }
+.plan ul ul::before, .plan ul ul > li:not(:first-child)::before, .plan ul ul > li:not(:last-child)::after,
+.plan li:has(> ul:not([hidden])) > .step::after {
+  content: ""; position: absolute; left: var(--mark-x); box-sizing: border-box; border: 0 solid var(--tree-line);
+}
+.plan li:has(> ul:not([hidden])) > .step::after { top: calc(3px + 1.16em); bottom: 0; border-left-width: 2px; }
+.plan ul ul::before {
+  left: calc(var(--mark-x) - 1.2em); width: calc(0.8em + 1px); top: -1px; height: calc(5px + 0.76em);
+  border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: 6px;
+}
+.plan ul ul > li:not(:first-child)::before { top: -1px; height: calc(4px + 0.36em); border-left-width: 2px; }
+.plan ul ul > li:not(:last-child)::after { top: calc(3px + 1.16em); bottom: 0; border-left-width: 2px; }
+.plan .step { position: relative; display: flex; align-items: start; gap: var(--space-2); padding: 3px 0; }
+/* Above the tree lines, so they end under its border. */
 .plan .mark {
-  display: inline-grid; place-content: center; flex: none; width: 1em; height: 1em; margin-top: 0.45em;
+  position: relative; z-index: 1; display: inline-grid; place-content: center; flex: none; width: 1em; height: 1em; margin-top: 0.45em;
   border: 1px solid var(--gold); border-radius: 3px; font-size: 0.8em; line-height: 1; color: var(--surface);
 }
 .plan .done .mark { background: var(--gold); }
 .plan .name { flex: 1; min-width: 0; }
+.plan .name > .with-icon { white-space: normal; }
 .plan .done .name { color: var(--muted); }
 /* Have/need, how and cost as small tags on a tinted background under the name. */
 .plan .details { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin: 2px 0 var(--space-1); }
@@ -149,6 +171,9 @@
 }
 .plan .count { font-variant-numeric: tabular-nums; }
 .plan .how { color: var(--muted); }
+.plan .parts { display: inline-flex; align-items: center; gap: 0.3em; color: var(--gold); }
+.plan .parts::before { content: "▸"; font-size: 1.6em; line-height: 0.6; }
+.plan .parts[aria-expanded="true"]::before { content: "▾"; }
 /* Ask buttons, and Wiki links that look the same. */
 .plan .ask {
   flex: none; margin-top: 0.15em; padding: 1px var(--space-2); font-size: var(--text-xs); color: var(--gold);
