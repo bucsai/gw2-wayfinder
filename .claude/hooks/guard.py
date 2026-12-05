@@ -1,4 +1,4 @@
-"""PreToolUse hook: block .env reads and non-conventional commits, ask before git and gh commands that delete."""
+"""PreToolUse hook: block .env reads, non-conventional commits and PR titles, ask before deleting git and gh things."""
 
 import json
 import re
@@ -24,6 +24,8 @@ NEEDS_APPROVAL = [
 ]
 
 COMMIT_HEADER = re.compile(r"\b(feat|fix|chore|docs|refactor|test|ci|build|perf|style|revert)\([\w./-]+\)!?: \S")
+PR_COMMAND = re.compile(CMD_START + r"gh\s+pr\s+(create|edit)\b")
+PR_TITLE = re.compile(r"""\s(?:--title|-t)(?:=|\s+)(?:"([^"]*)"|'([^']*)'|(\S+))""")
 
 ENV_REASON = ".env must not be read. Use `uv run --env-file .env ...`, or `test -f .env` to check presence."
 
@@ -39,11 +41,19 @@ def check(tool: str, args: dict) -> tuple[str, str] | None:
         return "deny", ENV_REASON
 
     if (
-        re.search(r"\bgit\s+commit\b", cmd)
+        re.search(CMD_START + r"git\s+commit\b", cmd)
         and not re.search(r"--no-edit|--fixup|--squash", cmd)
         and not COMMIT_HEADER.search(cmd)
     ):
         return "deny", "Use a conventional commit with scope: `type(scope): summary`."
+
+    # Squash merges make the PR title the commit on main.
+    if pr := PR_COMMAND.search(cmd):
+        title = PR_TITLE.search(cmd, pr.end())
+        if title is None and pr.group(1) == "create":
+            return "deny", "Give the PR a title with --title."
+        if title and not COMMIT_HEADER.match("".join(t for t in title.groups() if t)):
+            return "deny", "Use a conventional PR title with scope: `type(scope): summary`."
 
     if any(p.search(cmd) for p in NEEDS_APPROVAL):
         return "ask", "Git and gh commands that delete or discard things need explicit approval."
