@@ -86,7 +86,7 @@ class NoWiki:
     async def forge_recipes(self, ids, on_fetch=None):
         return {}
 
-    vendor_offers = reward_tracks = items = recipe_sheets = forge_recipes
+    vendor_offers = reward_tracks = items = recipe_sheets = achievements = forge_recipes
 
     async def item_ids(self, titles, on_fetch=None):
         return {}
