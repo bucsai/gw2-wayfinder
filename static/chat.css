@@ -118,7 +118,7 @@
 .plan .tile.locked > .icon { filter: grayscale(1); opacity: 0.4; }
 .plan .tile.done > .icon { opacity: 1; }
 .plan .tile.done::before {
-  content: ""; position: absolute; inset: -55%; z-index: -1; background: url("logo.svg") center / contain no-repeat;
+  content: ""; position: absolute; inset: -28%; z-index: -1; background: url("logo.svg") center / contain no-repeat;
   filter: blur(4px);
 }
 .plan .tile .fill {
