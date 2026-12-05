@@ -146,7 +146,9 @@
 .plan .quest { display: flex; gap: var(--space-3); padding: var(--space-2) 0; }
 .plan .quest + .quest { border-top: 1px solid var(--line); }
 .plan .quest .body { flex: 1; min-width: 0; }
-.plan .quest .title { font-weight: 600; text-align: left; }
+/* The tile's top lines up with the top of the title's capitals. */
+.plan .quest .title { display: block; font-weight: 600; text-align: left; line-height: 1.2; }
+.plan .quest > .tile { margin-top: 0.28em; }
 .plan .quest button.title:hover { color: var(--gold); }
 .plan .quest.locked .title { color: var(--muted); }
 /* Done quests like completed achievements in the game: a wash of color from the top left over about 60% of the
