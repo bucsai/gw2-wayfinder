@@ -9,8 +9,8 @@ from app.anonymize import Pseudonymizer
 from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import after_fees
-from app.tools.account import character_details, trading_post_orders
-from app.tools.public import get_prices, get_skills, get_specializations, wiki_page
+from app.tools.account import character_details, trading_post_orders, wizards_vault
+from app.tools.public import get_prices, get_recipes, get_skills, get_specializations, wiki_page
 
 ITEMS = [{"id": 1, "name": "Mystic Coin"}, {"id": 2, "name": "Glob of Ectoplasm"}]
 
@@ -62,6 +62,24 @@ async def test_get_prices_without_quantities_has_no_totals(ctx):
     assert "quantity" not in result["prices"][0]
 
 
+async def test_get_recipes_names_item_ingredients(ctx):
+    respx.get(f"{BASE_URL}/recipes/search").respond(200, json=[7])
+    recipe = {
+        "id": 7,
+        "disciplines": ["Artificer"],
+        "min_rating": 400,
+        "output_item_count": 1,
+        "ingredients": [{"type": "Item", "id": 1, "count": 2}, {"type": "Currency", "id": 9, "count": 5}],
+    }
+    respx.get(f"{BASE_URL}/recipes").respond(200, json=[recipe])
+    result = await get_recipes(ctx, 3)
+
+    assert result["recipes"][0]["ingredients"] == [
+        {"name": "Mystic Coin", "id": 1, "count": 2},
+        {"name": "Currency 9", "id": 9, "count": 5},
+    ]
+
+
 async def test_trading_post_orders_adds_totals(ctx):
     respx.get(f"{BASE_URL}/commerce/transactions/current/buys").respond(
         200, json=[{"item_id": 1, "price": 9000, "quantity": 2}, {"item_id": 2, "price": 2000, "quantity": 10}]
@@ -76,6 +94,26 @@ async def test_trading_post_orders_adds_totals(ctx):
     assert result["buy_orders_total"] == "3g 80s"
     assert result["listings_total"] == "5g 20s"
     assert result["listings_net_total"] == "4g 68s"  # only the 10% exchange fee is still due
+
+
+async def test_wizards_vault_lists_objectives_per_period(ctx):
+    objective = {
+        "title": "Complete 3 events",
+        "track": "PvE",
+        "acclaim": 10,
+        "progress_current": 1,
+        "progress_complete": 3,
+        "claimed": False,
+    }
+    respx.get(f"{BASE_URL}/account/wizardsvault/daily").respond(200, json={"objectives": [objective]})
+    respx.get(f"{BASE_URL}/account/wizardsvault/weekly").respond(200, json={"objectives": []})
+    respx.get(f"{BASE_URL}/account/wizardsvault/special").respond(200, json={})
+    result = await wizards_vault(ctx)
+
+    assert result["daily"] == [
+        {"objective": "Complete 3 events", "track": "PvE", "acclaim": 10, "progress": "1/3", "claimed": False}
+    ]
+    assert result["weekly"] == [] and result["special"] == []
 
 
 async def test_character_details_returns_skill_bars(ctx):

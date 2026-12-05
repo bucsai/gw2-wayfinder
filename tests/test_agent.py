@@ -10,10 +10,10 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from app import agent as agent_module
 from app.cache import Cache
-from app.gw2 import BASE_URL, GW2Client
+from app.gw2 import BASE_URL, GW2Client, GW2Error
 from app.sessions import load_session, transcript
-from app.tools import Deps, tool
-from app.wiki import WikiClient
+from app.tools import Deps, WikiLimitReached, tool
+from app.wiki import WikiClient, WikiUnavailable
 
 KEY = "ABCDEF01-2345-6789-ABCD-EF0123456789ABCDEF01-2345-6789-ABCD-EF0123456789"
 GUILD_ID = "4BBB52AA-D768-4FC6-8EDE-C299F2822F0F"
@@ -142,3 +142,24 @@ async def test_tool_metadata_for_the_page_is_pseudonymized(deps):
     result = await tools[0].function(SimpleNamespace(deps=deps))
     assert "Character_A" in result.return_value and "Zoe" not in result.return_value
     assert result.metadata == {"plan": "Character_A"}
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (GW2Error("Invalid access token."), "Invalid access token."),
+        (WikiUnavailable(), "The wiki is unavailable"),
+        (WikiLimitReached(), "Wiki request limit reached"),
+        (KeyError("Zoe Lightfoot"), "This tool failed unexpectedly"),
+    ],
+)
+async def test_tool_errors_become_messages_for_the_model(deps, caplog, error, message):
+    tools: list = []
+
+    @tool(into=tools)
+    async def broken(ctx) -> dict:
+        raise error
+
+    result = json.loads(await tools[0].function(SimpleNamespace(deps=deps)))
+    assert result["error"].startswith(message)
+    assert "Zoe" not in caplog.text  # only the error type is logged
