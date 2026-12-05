@@ -97,15 +97,18 @@ function questItem(q, goal, currencyNames, expanded) {
   const finished = q.done ? q.objectives.length : q.objectives.filter((o) => o.have >= o.need).length;
   const item = element("div", `quest ${status}`);
   const body = element("div", "body");
-  const title = element("button", "title", questTitle(q));
-  title.type = "button";
+  // The title shows and hides the objectives. Done quests have none, so theirs is plain text.
+  const title = element(objectives.length ? "button" : "div", "title", questTitle(q));
   const list = withContent(element("ol"), ...objectives);
-  const set = (show) => {
-    list.hidden = !show;
-    title.setAttribute("aria-expanded", String(show));
-  };
-  set(expanded && objectives.length > 0);
-  if (objectives.length) title.addEventListener("click", () => set(list.hidden));
+  if (objectives.length) {
+    title.type = "button";
+    const set = (show) => {
+      list.hidden = !show;
+      title.setAttribute("aria-expanded", String(show));
+    };
+    set(expanded);
+    title.addEventListener("click", () => set(list.hidden));
+  }
   const tags = element("div", "tags");
   if (q.how) tags.append(element("span", "", q.how));
   tags.append(...costTags(q.cost, currencyNames));
