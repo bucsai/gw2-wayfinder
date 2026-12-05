@@ -218,6 +218,41 @@ class WikiClient:
 
         return await self._per_id("reward_track", ids, load)
 
+    async def achievements(self, ids, on_fetch: Callable[[], None] | None = None) -> dict[int, dict]:
+        """Return {item id: {id, name, requirement, collection}} for current achievements that give the items. Some,
+        such as Tenebral Ward Armor Collection, are missing from the API. collection is the page titles of the
+        collection's items and skins, such as "Tenebral Ward Medium Helmet (skin)".
+        """
+        items = await self.items(ids, on_fetch)
+
+        async def load(batch):
+            titles = {items[i]["title"]: i for i in batch if i in items}
+            if not titles:
+                return {}
+            results = await self._ask(
+                f"[[Has achievement category::+]][[Gives item::{_any(titles)}]][[Is historical::f]]"
+                "|?Gives item|?Has game id|?Has canonical name|?Has game description|?Has achievement collection",
+                on_fetch,
+            )
+            found = {}
+            for r in sorted(results, key=lambda r: r["fulltext"]):
+                p = r["printouts"]
+                if not p["Has game id"]:
+                    continue
+                achievement = {
+                    "id": p["Has game id"][0],
+                    "name": (p["Has canonical name"] or [r["fulltext"]])[0],
+                    "requirement": _plain((p["Has game description"] or [""])[0]),
+                    # Titles joined by ~, as the wiki stores them.
+                    "collection": [_plain(t) for c in p["Has achievement collection"] for t in c.split("~")],
+                }
+                for item in p["Gives item"]:
+                    if item["fulltext"] in titles:
+                        found.setdefault(titles[item["fulltext"]], achievement)
+            return found
+
+        return await self._per_id("achievement", ids, load)
+
     async def legendaries(self, on_fetch: Callable[[], None] | None = None) -> list[dict]:
         """Return [{name, id, kind, type}] for current legendary weapons, armor, trinkets and back items. kind is
         Weapon, Armor, Trinket or Back item, type such as Shield or Helm."""

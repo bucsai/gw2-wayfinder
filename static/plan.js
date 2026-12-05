@@ -121,7 +121,10 @@ function questItem(q, goal, currencyNames, expanded) {
   if (!status) {
     const count = q.need - q.have;
     const verb = q.make === "obtain" ? "get" : "make";
-    item.append(askButton("Ask how to do this quest", `How do I ${verb} ${count} ${q.name} for ${goal}?`));
+    const question = q.make === "achievement"
+      ? `How do I complete ${q.source} for ${goal}?`
+      : `How do I ${verb} ${count} ${q.name} for ${goal}?`;
+    item.append(askButton("Ask how to do this quest", question));
   }
   return item;
 }
@@ -129,7 +132,8 @@ function questItem(q, goal, currencyNames, expanded) {
 function questTitle(q) {
   const count = q.done ? q.need : q.need - q.have;
   const name = count > 1 ? `${count.toLocaleString()} ${q.name}` : q.name;
-  return { exchange: `Exchange for ${name}`, obtain: `Obtain ${name}` }[q.make] ?? `Craft ${name}`;
+  const titles = { exchange: `Exchange for ${name}`, obtain: `Obtain ${name}`, achievement: `Complete ${q.source}` };
+  return titles[q.make] ?? `Craft ${name}`;
 }
 
 // An objective: a checkbox, what to do and where, and its cost. Parts that another quest makes wait on it,
@@ -150,6 +154,13 @@ function objective(o, q, currencyNames) {
   } else if (o.kind === "get") {
     text.append(`Get ${amount}`);
     if (o.where) where(o.where);
+  } else if (o.kind === "unlock") {
+    text.append(`Unlock ${o.name}`);
+  } else if (o.kind === "text") {
+    text.append(o.name);
+  } else if (o.kind === "progress") {
+    text.append(o.name);
+    where(`${o.have.toLocaleString()}/${o.need.toLocaleString()}`);
   } else if (o.kind === "part") {
     text.append(o.name);
     if (waiting) where("from its quest");

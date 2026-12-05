@@ -1,6 +1,7 @@
 """Where to get items: achievements that reward them, vendors, and the wiki's hint."""
 
 import math
+import re
 from collections import Counter
 from typing import Any
 
@@ -102,6 +103,49 @@ async def unfinished_achievements(ctx: RunContext[Deps], ids) -> tuple[dict[int,
         if unfinished:
             achievement_ids[i] = unfinished[0]
     return achievement_ids, progress
+
+
+async def item_achievements(ctx: RunContext[Deps], ids, on_fetch) -> dict[int, dict]:
+    """Per item id the unfinished achievement that rewards it, as {id, name, requirement, max, bits, progress}.
+    Achievements missing from the API, such as Tenebral Ward Armor Collection, come from the wiki, with their
+    collection's items and skins as bits. bits are as in the API: {type, id or text}. progress is the player's, if any.
+    """
+    gw2 = ctx.deps.gw2
+    achievement_ids, progress = await unfinished_achievements(ctx, ids)
+    from_api = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
+    found = {}
+    for i, a_id in achievement_ids.items():
+        if a := from_api.get(a_id):
+            # The API leaves the count out of some requirements, such as "Complete  map achievements".
+            top = a["tiers"][-1]["count"] if a.get("tiers") else 1
+            requirement = re.sub(r"(\w)  (\w)", rf"\1 {top} \2", a.get("requirement", ""), count=1)
+            found[i] = {
+                "id": a_id,
+                "name": a["name"],
+                "requirement": requirement,
+                "max": top,
+                "bits": a.get("bits") or [],
+            }
+    from_wiki = await ctx.deps.wiki.achievements([i for i in ids if i not in found], on_fetch)
+    if from_wiki:
+        # Only achievements missing from the API. The others are in the rewards index or left out of it on purpose.
+        in_api = set(await gw2.get_cached("/achievements", STATIC_TTL))
+        from_wiki = {i: a for i, a in from_wiki.items() if a["id"] not in in_api}
+        if from_wiki and "progression" in ctx.deps.session.permissions:
+            progress |= await account_achievements(ctx, [a["id"] for a in from_wiki.values()])
+        for i, a in from_wiki.items():
+            if not progress.get(a["id"], {}).get("done"):
+                bits = [
+                    {"type": "Skin", "text": t.removesuffix(" (skin)")}
+                    if t.endswith(" (skin)")
+                    else {"type": "Item", "text": t}
+                    for t in a["collection"]
+                ]
+                found[i] = {"id": a["id"], "name": a["name"], "requirement": a["requirement"]}
+                found[i] |= {"max": len(bits) or 1, "bits": bits}
+    for a in found.values():
+        a["progress"] = progress.get(a["id"], {})
+    return found
 
 
 def can_pay(offer: dict, units: int, wallet: dict[int, int], currency_ids: dict[str, int]) -> bool:

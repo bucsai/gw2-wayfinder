@@ -30,9 +30,9 @@ from app.tools.account import owned_items
 from app.tools.sources import (
     currencies_by_id,
     currency_ids,
+    item_achievements,
     rank_offers,
     reward_track_text,
-    unfinished_achievements,
     wallet,
 )
 from app.wiki import WikiClient, WikiUnavailable
@@ -44,6 +44,7 @@ COIN = 1  # currency id of gold, silver and copper
 MODES = ("instant", "order")  # Trading Post prices: instant buy or buy order
 MADE = ("craft", "forge", "exchange")  # recipe actions that make an item, each a quest in the widget
 HOW = {"craft": "Craft: {}", "forge": "Mystic Forge", "exchange": "Exchange: {}", "vendor": "Vendor: {}"}
+ACHIEVEMENT_LEFT_SHOWN = 10
 SOURCES = {19677: "World Completion: Central Tyria"}  # items to get that the wiki data has no source for
 CHANCE_NOTE = (
     "Some Mystic Forge steps give their output only by chance, such as Mystic Clovers. Their ingredient counts and "
@@ -339,7 +340,8 @@ def tree(plan: Plan, item_id: int) -> dict:
 def quests(root: dict) -> list[dict]:
     """The made places and gear parts of a widget tree as quests, in recipe order with parts first. A quest's
     objectives are what it takes: items to buy or get, the items a vendor wants before its offer, parts from other
-    quests, then making it. A gear part, such as a precursor, is a quest of getting it. Costs are the objectives' own,
+    quests, then making it. A gear part, such as a precursor, is a quest of getting it. A part from an unfinished
+    achievement is a quest of completing it, with what the achievement asks for. Costs are the objectives' own,
     so the quests add up to the totals. A quest waiting on another quest is locked.
     """
     found: list[dict] = []
@@ -348,7 +350,7 @@ def quests(root: dict) -> list[dict]:
         steps = []
         for p in parts:
             o = {"id": p["id"], "name": p["name"], "have": p["have"], "need": p["need"]}
-            if as_parts and (p["make"] or p["gear"] or p["done"]):
+            if as_parts and (p["make"] or p["gear"] or p["done"] or p.get("achievement")):
                 steps.append(o | {"kind": "part"})
             elif p["how"].startswith("Vendor: "):
                 # The items the vendor wants come first, then the offer at its own cost.
@@ -364,14 +366,17 @@ def quests(root: dict) -> list[dict]:
     def visit(n: dict) -> None:
         for p in n["parts"]:
             visit(p)
-        if not n["make"] and not n["gear"]:
+        if achievement := n.get("achievement"):
+            steps = achievement["objectives"]
+            n = n | {"make": "achievement", "source": achievement["name"], "how": f"Reward: {n['name']}"}
+        elif not n["make"] and not n["gear"]:
             return
-        if not n["make"]:
+        elif not n["make"]:
             steps = [] if n["done"] else objectives([n], as_parts=False)
             n = n | {"make": "obtain"}
         else:
             steps = objectives(n["parts"])
-        if n["make"] != "obtain" and not n["done"]:
+        if n["make"] not in ("obtain", "achievement") and not n["done"]:
             own = Counter(n["cost"]) - sum((Counter(p["cost"]) for p in n["parts"]), Counter())
             steps.append({"kind": "make", "cost": dict(own)})
         cost = sum((Counter(o.get("cost", {})) for o in steps), Counter())
@@ -403,7 +408,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     included. An item used by several parts is listed under each with its share. cost is for the missing count, for
     made parts the sum of their ingredients, at instant-buy prices. Tradable parts are crafted when that is cheaper.
     Recipe sheets for recipes the account does not know yet are parts of the steps that need them. Items a vendor
-    wants in payment are parts of what it sells.
+    wants in payment are parts of what it sells. Parts from an unfinished achievement have achievement_left, what it
+    still asks for, and their cost includes its items to buy.
     The widget shows the plan as quests, one per made part, with the next one to do first. It also has a shopping list
     and can show the plan at buy-order prices.
     """
@@ -424,7 +430,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
 
     async def elsewhere(ids: list[int]) -> set[int]:
         """Items with a known source or an unfinished achievement that rewards them, which come before vendors."""
-        return set(SOURCES).union((await unfinished_achievements(ctx, ids))[0])
+        return set(SOURCES).union(await item_achievements(ctx, ids, on_fetch))
 
     # Crafting or buying a part can depend on the prices, so each price mode has its own plan.
     plans = {
@@ -442,14 +448,51 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
         "/commerce/prices", [i for p in plans.values() for i in missing_of(p, "buy")], PRICE_TTL
     )
     currencies = await currencies_by_id(gw2)
-    achievement_ids, _ = await unfinished_achievements(ctx, to_get)
-    achievements = await gw2.get_many("/achievements", achievement_ids.values(), STATIC_TTL)
     wiki_incomplete = any(plan.wiki_incomplete for plan in plans.values())
     try:
-        tracks = await wiki.reward_tracks([i for i in to_get if i not in achievement_ids], on_fetch)
+        achievements = await item_achievements(ctx, to_get, on_fetch)
+        tracks = await wiki.reward_tracks([i for i in to_get if i not in achievements], on_fetch)
     except WikiLimitReached, WikiUnavailable:
-        tracks = {}
+        achievements, tracks = {}, {}
         wiki_incomplete = True
+    # Names and prices of what the achievements ask for.
+    bits = [b for a in achievements.values() for b in a["bits"] if "id" in b]
+    bit_items = [b["id"] for b in bits if b["type"] == "Item"]
+    names |= {i: x["name"] for i, x in (await gw2.get_many("/items", bit_items, STATIC_TTL)).items()}
+    bit_prices = await gw2.get_many("/commerce/prices", bit_items, PRICE_TTL)
+    unlocks = {
+        kind: await gw2.get_many(path, [b["id"] for b in bits if b["type"] == kind], STATIC_TTL)
+        for kind, path in (("Skin", "/skins"), ("Minipet", "/minis"))
+    }
+
+    def achievement_objectives(a: dict, mode: str) -> list[dict]:
+        """What an achievement asks for, as objectives: items to buy or get, skins and minis to unlock, and text.
+        Without bits, its requirement with the player's progress."""
+        progress = a["progress"]
+        if not a["bits"]:
+            need = progress.get("max", a["max"])
+            have = min(progress.get("current", 0), need)
+            return [
+                {"id": a["id"], "name": a["requirement"] or a["name"], "have": have, "need": need, "kind": "progress"}
+            ]
+        done = set(progress.get("bits") or [])
+        steps = []
+        for index, b in enumerate(a["bits"]):
+            o: dict[str, Any] = {"id": b.get("id"), "have": int(index in done), "need": 1}
+            if b["type"] == "Item":
+                price = bit_prices.get(b.get("id", 0))
+                o["name"] = names.get(b["id"], str(b["id"])) if "id" in b else b.get("text", "")
+                if price and price["sells"]["quantity"] and not o["have"]:
+                    o |= {"kind": "buy", "cost": {COIN: _unit_price(price, mode)}}
+                else:
+                    o["kind"] = "get"
+            elif b["type"] in unlocks:
+                o["name"] = unlocks[b["type"]].get(b.get("id", 0), {}).get("name") or b.get("text", "")
+                o["kind"] = "unlock"
+            else:
+                o |= {"name": b.get("text", ""), "kind": "text"}
+            steps.append(o)
+        return steps
 
     def cost_text(cost: Counter[int]) -> str:
         return ", ".join(
@@ -476,13 +519,16 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
                 return n["currencies"].copy(), f"{how}, by chance" if _by_chance(s.recipe) else how
             if id_ in SOURCES:
                 return cost, SOURCES[id_]
-            if id_ in achievement_ids:
-                return cost, f"Achievement: {achievements.get(achievement_ids[id_], {}).get('name', '?')}"
+            if id_ in achievements:
+                for o in achievement_objectives(achievements[id_], mode):
+                    cost.update(o.get("cost", {}))
+                return cost, f"Achievement: {achievements[id_]['name']}"
             if id_ in tracks:
                 return cost, reward_track_text(tracks[id_])
             return cost, "Get"
 
         rows: list[dict] = []  # for the model
+        bought: dict[int, dict] = {}  # items to buy for achievements, for the shopping list
         vendor_items: dict[int, dict] = {}  # for the shopping list, added up over the places of each item
 
         def build(n: dict, level: int) -> tuple[dict, Counter[int]]:
@@ -500,6 +546,9 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
                     item_cost[p["id"]] = item_cost.get(p["id"], 0) + p["need"]
             row: dict[str, Any] = {"level": level, "item": names.get(id_, id_), "id": id_, "have": owned, "need": need}
             row |= {"missing": need - owned, "how": how}
+            steps = achievement_objectives(achievements[id_], mode) if need > owned and id_ in achievements else []
+            if left := [o["name"] for o in steps if o["have"] < o["need"]]:
+                row["achievement_left"] = left[:ACHIEVEMENT_LEFT_SHOWN]
             rows.append(row)
             parts = []
             for p in n["parts"]:
@@ -514,6 +563,11 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             made = recipe.get("action") in MADE
             node |= {"make": recipe["action"] if made else "", "source": recipe["source"] if made else ""}
             node["gear"] = id_ != item_id and items.get(id_, {}).get("type") in GEAR
+            if steps:
+                node["achievement"] = {"name": achievements[id_]["name"], "objectives": steps}
+                for o in steps:
+                    if o["kind"] == "buy":
+                        bought[o["id"]] = {"id": o["id"], "name": o["name"], "price": o["cost"][COIN]}
             return node | {"how": how, "cost": dict(cost), "parts": parts}, cost
 
         widget_tree, total = build(tree(plan, item_id), 0)
@@ -530,6 +584,12 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
             for i in dict.fromkeys(r["id"] for r in rows)
             if plan.steps[i].action == "buy" and missing[i]
         ]
+        listed = {t["id"]: t for t in trading_post}
+        for b in bought.values():
+            if b["id"] in listed:
+                listed[b["id"]]["count"] += 1
+            else:
+                trading_post.append(b | {"have": 0, "need": 1, "count": 1})
         vendors = [
             v | {"items": [{"id": i, "name": names.get(i, str(i)), "count": n} for i, n in v["items"].items()]}
             for v in vendor_items.values()

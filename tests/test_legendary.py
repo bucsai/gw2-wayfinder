@@ -71,9 +71,9 @@ def gw2_api(account: dict | None = None):
 
 
 class FakeWiki:
-    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None, sheets=None):
+    def __init__(self, forge=None, offers=None, items=None, titles=None, tracks=None, sheets=None, achievements=None):
         self.forge, self.offers, self.items_, self.titles = forge or {}, offers or {}, items or {}, titles or {}
-        self.tracks, self.sheets = tracks or {}, sheets or {}
+        self.tracks, self.sheets, self.achievements_ = tracks or {}, sheets or {}, achievements or {}
         self.forge_asked: list[int] = []
         self.titles_asked: set[str] = set()
 
@@ -86,6 +86,9 @@ class FakeWiki:
 
     async def vendor_offers(self, ids, on_fetch=None):
         return {i: self.offers[i] for i in ids if i in self.offers}
+
+    async def achievements(self, ids, on_fetch=None):
+        return {i: self.achievements_[i] for i in ids if i in self.achievements_}
 
     async def reward_tracks(self, ids, on_fetch=None):
         return {i: self.tracks[i] for i in ids if i in self.tracks}
@@ -411,6 +414,96 @@ async def test_plan_prefers_an_unfinished_achievement_to_a_vendor(gw2):
 
 
 @respx.mock
+async def test_plan_shows_an_achievement_as_a_quest_of_what_it_asks_for(gw2):
+    gw2.cache.set(REWARDS_KEY, {6: [100]})
+    bits = [
+        {"type": "Item", "id": 4},
+        {"type": "Item", "id": 5},
+        {"type": "Skin", "id": 9},
+        {"type": "Text", "text": "Win"},
+    ]
+    api = {
+        "/achievements": {100: {"id": 100, "name": "Shard Collection", "tiers": [{"count": 4}], "bits": bits}},
+        "/account/achievements": {100: {"id": 100, "current": 1, "max": 4, "done": False, "bits": [0]}},
+        "/skins": {9: {"id": 9, "name": "Shard Skin"}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"progression"}), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    view = returned.metadata["plan"]["instant"]
+    quest = next(q for q in view["quests"] if q["make"] == "achievement")
+    assert (quest["name"], quest["source"], quest["how"]) == ("Shard", "Shard Collection", "Reward: Shard")
+    assert quest["objectives"] == [
+        {"id": 4, "have": 1, "need": 1, "name": "Ore", "kind": "get"},
+        {"id": 5, "have": 0, "need": 1, "name": "Ingot", "kind": "buy", "cost": {1: 100}},
+        {"id": 9, "have": 0, "need": 1, "name": "Shard Skin", "kind": "unlock"},
+        {"id": None, "have": 0, "need": 1, "name": "Win", "kind": "text"},
+    ]
+    assert quest["cost"] == {1: 100}
+    assert "Shard" in next(q for q in view["quests"] if q["name"] == "Gift")["needs"]
+    assert next(t for t in view["shopping"]["trading_post"] if t["id"] == 5)["count"] == 11  # 10 for the Gift
+    assert view["quests"][-1]["cost"] == {1: 300}  # the Precursor and Ore, not the achievement's Ingot
+    assert sum(t["need"] for t in view["totals"] if t["id"] == 1) == 1000 + 100 + 300  # with the achievement's Ingot
+    result: Any = returned.return_value
+    row = next(s for s in result["steps"] if s["item"] == "Shard")
+    assert row["achievement_left"] == ["Ingot", "Shard Skin", "Win"]
+    order = returned.metadata["plan"]["order"]["quests"][0]
+    assert order["objectives"][1]["cost"] == {1: 50}
+
+
+@respx.mock
+async def test_plan_shows_the_progress_of_an_achievement_without_bits(gw2):
+    gw2.cache.set(REWARDS_KEY, {6: [100]})
+    achievement = {"id": 100, "name": "Mastery", "requirement": "Complete  map achievements.", "tiers": [{"count": 36}]}
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/achievements": {100: achievement}}))
+    returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE)), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    quest = returned.metadata["plan"]["instant"]["quests"][0]
+    assert quest["objectives"] == [
+        {"id": 100, "name": "Complete 36 map achievements.", "have": 0, "need": 36, "kind": "progress"}
+    ]
+
+
+@respx.mock
+async def test_plan_takes_an_achievement_missing_from_the_api_from_the_wiki(gw2):
+    gw2.cache.set(REWARDS_KEY, {})
+    api = {
+        "/achievements": {7: {"id": 7, "name": "Daily"}},
+        "/account/achievements": {300: {"id": 300, "current": 1, "max": 2, "done": False, "bits": [1]}},
+    }
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
+    collection = ["Shard Helmet (skin)", "Shard Boots"]
+    achievements = {
+        6: {"id": 300, "name": "Shard Armor", "requirement": "Unlock 2 skins.", "collection": collection},
+        4: {"id": 7, "name": "Daily", "requirement": "", "collection": []},  # in the API, so left out
+    }
+    offers = {6: [{"vendors": ["Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Coin"}]}]}
+    wiki = FakeWiki(FORGE, offers, achievements=achievements)
+    returned = await plan_legendary(ctx_for(gw2, wiki, {"progression"}), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    quest = returned.metadata["plan"]["instant"]["quests"][0]
+    assert (quest["source"], quest["name"]) == ("Shard Armor", "Shard")
+    assert quest["objectives"] == [
+        {"id": None, "have": 0, "need": 1, "name": "Shard Helmet", "kind": "unlock"},
+        {"id": None, "have": 1, "need": 1, "name": "Shard Boots", "kind": "get"},
+    ]
+
+
+@respx.mock
+async def test_plan_buys_from_a_vendor_after_a_finished_wiki_achievement(gw2):
+    gw2.cache.set(REWARDS_KEY, {})
+    api = {"/achievements": {}, "/account/achievements": {300: {"id": 300, "done": True}}}
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(api))
+    achievements = {6: {"id": 300, "name": "Shard Armor", "requirement": "", "collection": []}}
+    offers = {6: [{"vendors": ["Trader"], "quantity": 1, "cost": [{"count": 50, "currency": "Spirit Shard"}]}]}
+    wiki = FakeWiki(FORGE, offers, achievements=achievements)
+    returned = await plan_legendary(ctx_for(gw2, wiki, {"progression"}), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Trader"]
+
+
+@respx.mock
 async def test_plan_names_the_reward_track_of_an_item_to_get(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
     wiki = FakeWiki(FORGE, tracks={6: {"Shard Reward Track": ["PvP", "WvW"]}})
@@ -586,6 +679,9 @@ async def test_plan_uses_a_known_source_of_an_item_to_get(gw2, monkeypatch):
 class DownWiki(FakeWiki):
     async def vendor_offers(self, ids, on_fetch=None):
         raise WikiUnavailable()
+
+    async def achievements(self, ids, on_fetch=None):
+        return {i: self.achievements_[i] for i in ids if i in self.achievements_}
 
     async def reward_tracks(self, ids, on_fetch=None):
         raise WikiUnavailable()

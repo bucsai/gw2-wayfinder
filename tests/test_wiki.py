@@ -360,6 +360,43 @@ async def test_reward_tracks_by_title_with_modes(wiki):
     assert query.startswith("[[Has reward track item::Bloodstone Shard||Gift of Exploration]]")
 
 
+@respx.mock
+async def test_achievements_by_title_with_their_collection(wiki):
+    def entry(title, id_, collection):
+        return {
+            "Gives item": [{"fulltext": title}],
+            "Has game id": [id_],
+            "Has canonical name": [f"Achievement {id_}"],
+            "Has game description": ["Unlock all [[Shard]] skins."],
+            "Has achievement collection": collection,
+        }
+
+    route = respx.get(API_URL)
+    route.side_effect = [
+        httpx.Response(200, json=ITEMS),
+        httpx.Response(
+            200,
+            json=ask(
+                {
+                    "Shards#achievement2": entry("Bloodstone Shard", 2, []),
+                    "Shards#achievement1": entry("Bloodstone Shard", 1, ["Shard Helmet (skin)~Shard Boots (skin)"]),
+                    "Other#achievement3": entry("Other Item", 3, []) | {"Has game id": []},
+                }
+            ),
+        ),
+    ]
+    assert await wiki.achievements([20797, 19677]) == {
+        20797: {
+            "id": 1,
+            "name": "Achievement 1",
+            "requirement": "Unlock all Shard skins.",
+            "collection": ["Shard Helmet (skin)", "Shard Boots (skin)"],
+        }
+    }
+    query = route.calls.last.request.url.params["query"]
+    assert query.startswith("[[Has achievement category::+]][[Gives item::Bloodstone Shard||Gift of Exploration]]")
+
+
 @pytest.mark.parametrize(
     "failed",
     [
