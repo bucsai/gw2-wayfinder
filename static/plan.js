@@ -79,18 +79,14 @@ function totalsTable(totals) {
   return table;
 }
 
-// The bar counts every step, so it moves often. The label also counts the parts the item is made from, which are
-// the rows shown at first.
 function progressBar(tree) {
   const steps = flatten(tree);
   const done = steps.filter((step) => step.done).length;
-  const parts = tree.parts.length ? tree.parts : [tree];
-  const partsDone = parts.filter((part) => part.done).length;
   const progress = document.createElement("progress");
   progress.max = steps.length;
   progress.value = done;
   progress.setAttribute("aria-label", "Steps done");
-  return [progress, `${partsDone} of ${parts.length} parts · ${done} of ${steps.length} steps done`];
+  return [progress, `${done} of ${steps.length} steps done`];
 }
 
 // The expand and collapse buttons and the tree. Only the first level is open at first, so the next steps show
@@ -109,34 +105,34 @@ function stepTree(tree, currencyNames) {
     const li = document.createElement("li");
     const line = element("div", node.done ? "step done" : "step");
     li.append(line);
-    if (node.parts.length) {
-      const list = element("ul");
-      list.append(...node.parts.map((part) => step(part, depth + 1)));
-      const toggle = element("button", "toggle");
-      toggle.type = "button";
-      toggle.setAttribute("aria-label", `Show or hide the parts of ${node.name}`);
-      const set = (open) => {
-        list.hidden = !open;
-        toggle.setAttribute("aria-expanded", String(open));
-      };
-      set(depth === 0);
-      toggle.addEventListener("click", () => set(list.hidden));
-      toggles.push(set);
-      line.append(toggle);
-      li.append(list);
-    } else {
-      line.append(element("span", "toggle"));
-    }
     const mark = element("span", "mark", node.done ? "✓" : "");
     mark.title = node.done ? "Done" : "To do";
-    // The icon and name on the first line, have/need, how and cost as tags below them.
+    // The icon and name on the first line, have/need, how, cost and the parts button as tags below them.
     const name = element("span", "name");
     const label = element("span", "with-icon");
-    label.append(icon("item", node.id, ""), " ", node.name);
+    // Long names wrap on phones. The no-break space keeps the icon with the first word.
+    label.append(icon("item", node.id, ""), " ", node.name);
     const details = element("span", "details");
     details.append(element("span", "count", `${node.have}/${node.need}`));
     if (node.how && !node.done) details.append(element("span", "how", node.how));
     if (Object.keys(node.cost).length) details.append(cost(node.cost, currencyNames));
+    if (node.parts.length) {
+      const list = element("ul");
+      list.append(...node.parts.map((part) => step(part, depth + 1)));
+      const toggle = element("button", "parts");
+      toggle.type = "button";
+      const set = (open) => {
+        list.hidden = !open;
+        toggle.setAttribute("aria-expanded", String(open));
+        toggle.textContent = open ? "Collapse" : "Expand";
+        toggle.setAttribute("aria-label", `${toggle.textContent} the parts of ${node.name}`);
+      };
+      set(depth === 0);
+      toggle.addEventListener("click", () => set(list.hidden));
+      toggles.push(set);
+      details.append(toggle);
+      li.append(list);
+    }
     name.append(label, details);
     line.append(mark, name);
     if (!node.done) {
