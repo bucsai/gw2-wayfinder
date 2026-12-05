@@ -29,7 +29,8 @@ function planWidget(plan) {
       const next = tile(tree.id, done, view.quests.length, done === view.quests.length ? "done" : "");
       headTile.replaceWith(next);
       headTile = next;
-      costSlot.replaceChildren(...costLines(view.totals, currencyNames));
+      const total = Object.fromEntries(view.totals.map((c) => [c.id, c.need]));
+      costSlot.replaceChildren(withContent(element("div", "tags"), ...costTags(total, currencyNames)));
       logSlot.replaceChildren(...questLog(view, tree.name, currencyNames));
     });
     return button;
@@ -44,17 +45,9 @@ function planWidget(plan) {
   return section;
 }
 
-// What the plan costs. With the wallet, also what is still missing, or that it is enough.
-function costLines(totals, currencyNames) {
-  const by = (key) => Object.fromEntries(totals.filter((c) => c[key]).map((c) => [c.id, c[key]]));
-  const lines = [withContent(element("p", "cost-line"), "Costs ", cost(by("need"), currencyNames))];
-  if (totals.some((c) => c.have !== undefined)) {
-    const missing = by("missing");
-    lines.push(Object.keys(missing).length
-      ? withContent(element("p", "cost-line short"), "Missing ", cost(missing, currencyNames))
-      : element("p", "cost-line enough", "Your wallet covers it"));
-  }
-  return lines;
+// A cost as one tag per currency, so the amounts are easy to tell apart.
+function costTags(byCurrency, currencyNames) {
+  return Object.entries(byCurrency).map(([id, count]) => cost({ [id]: count }, currencyNames));
 }
 
 // The next step, then the other quests that can be started, the locked ones, everything to buy at once and the done
@@ -115,7 +108,7 @@ function questItem(q, goal, currencyNames, expanded) {
   if (objectives.length) title.addEventListener("click", () => set(list.hidden));
   const tags = element("div", "tags");
   if (q.how) tags.append(element("span", "", q.how));
-  if (Object.keys(q.cost).length) tags.append(cost(q.cost, currencyNames));
+  tags.append(...costTags(q.cost, currencyNames));
   body.append(title, tags);
   if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
   body.append(list);
@@ -133,22 +126,23 @@ function questTitle(q) {
   return q.make === "exchange" ? `Exchange for ${name}` : `Craft ${name}`;
 }
 
-// An objective: a checkbox, what to do and where, and its cost and count. Parts that another quest makes wait on it.
+// An objective: a checkbox, what to do and where, and its cost. Parts that another quest makes wait on it,
+// and making the item waits on all the others.
 function objective(o, q, currencyNames) {
   const missing = (o.need ?? 0) - (o.have ?? 0);
   const done = o.kind !== "make" && missing <= 0;
-  const waiting = o.kind === "part" && !done;
+  const waiting = o.kind === "make" ? q.objectives.some((x) => x.have < x.need) : o.kind === "part" && !done;
   const li = element("li", done ? "done" : waiting ? "waiting" : "");
   const text = element("span");
   const where = (value) => text.append(" ", element("span", "where", value));
-  const count = `${missing.toLocaleString()} ${o.name}`;
+  const amount = `${missing.toLocaleString()} ${o.name}`;
   if (o.kind === "buy") {
-    text.append(`Buy ${count}`);
+    text.append(`Buy ${amount}`);
     where("Trading Post");
   } else if (o.kind === "vendor") {
-    text.append(`Buy ${count} `, wikiLink(o.where));
+    text.append(`Buy ${amount} `, wikiLink(o.where));
   } else if (o.kind === "get") {
-    text.append(`Get ${count}`);
+    text.append(`Get ${amount}`);
     if (o.where) where(o.where);
   } else if (o.kind === "part") {
     text.append(o.name);
@@ -158,16 +152,14 @@ function objective(o, q, currencyNames) {
     else if (q.make === "exchange") text.append("Exchange them ", wikiLink(q.source));
     else text.append(`Craft it as ${q.source}`);
   }
-  const right = element("span", "count");
-  if (o.cost && Object.keys(o.cost).length && !done) right.append(cost(o.cost, currencyNames));
-  if (o.kind !== "make") {
-    right.append(right.childNodes.length ? " · " : "", `${o.have.toLocaleString()}/${o.need.toLocaleString()}`);
-  }
-  li.append(element("span", "box", done ? "✓" : ""), text, right);
+  const price = element("span", "price");
+  if (o.cost && !done) price.append(cost(o.cost, currencyNames));
+  li.append(element("span", "box", done ? "✓" : ""), text, price);
   return li;
 }
 
-// The item's icon filled from the bottom by the share done, with the count over it.
+// The item's icon filled from the bottom by the share done, with the count over it. The icon is dimmed until done,
+// grey while locked, and a done one has a star glowing behind it.
 function tile(id, done, all, status) {
   const box = element("div", `tile ${status}`);
   const share = all ? Math.round((done / all) * 100) : 0;
