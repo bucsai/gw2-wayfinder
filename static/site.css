@@ -207,6 +207,9 @@ button.link:hover { color: var(--accent); }
 .dropdown { position: relative; }
 
 .dropdown summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font: 600 0.85rem var(--display);
   letter-spacing: 0.06em;
   color: var(--fg);
@@ -216,6 +219,7 @@ button.link:hover { color: var(--accent); }
 }
 
 .dropdown summary::-webkit-details-marker { display: none; }
+.dropdown summary svg { width: 16px; height: 16px; flex: none; }
 .dropdown summary:hover, .dropdown[open] summary { color: var(--gold); }
 
 .dropdown .menu {
@@ -317,5 +321,9 @@ footer a { color: inherit; }
   :root { --text: 16px; }
   h1 { font-size: 1.1rem; }
   .actions { gap: var(--space-3); }
+  /* Icons only, the text stays for screen readers. */
+  .dropdown summary { justify-content: center; width: 36px; height: 36px; }
+  .dropdown summary svg { width: 20px; height: 20px; }
+  .dropdown summary span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .page { padding: 22px; }
 }

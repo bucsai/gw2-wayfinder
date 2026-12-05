@@ -4,7 +4,7 @@ document.querySelector("header").innerHTML = `
   <h1><a href="/"><img src="logo.svg" alt=""><span>GW2 Wayfinder</span></a></h1>
   <div class="actions">
     <details id="chats" class="dropdown" hidden>
-      <summary>Chats</summary>
+      <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 11.5a8.5 8.5 0 0 1-12.4 7.6L3 20.5l1.4-5A8.5 8.5 0 1 1 21 11.5Z"/></svg><span>Chats</span></summary>
       <div class="menu panel">
         <button type="button" id="new-chat" class="link">New chat</button>
         <ul id="chat-list"></ul>
@@ -13,7 +13,7 @@ document.querySelector("header").innerHTML = `
       </div>
     </details>
     <details id="keys" class="dropdown" hidden>
-      <summary>Keys</summary>
+      <summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l3 3M14 9l2 2"/></svg><span>Keys</span></summary>
       <div class="menu panel">
         <ul id="key-list"></ul>
         <button type="button" id="add-key" class="link">Add a key</button>
