@@ -10,7 +10,7 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - No accounts, no stored PII. Opt-in transcripts (`app/transcripts.py`) store only pseudonymized, scrubbed text and are deleted after 30 days.
 - Account, character and guild names are pseudonymized before reaching the model and restored for the user.
 - The GW2 API key is required and never sent to the model.
-- Wiki traffic: cached forever (including misses), throttled, pauses on any error. Keep it that way.
+- Wiki traffic: cached for a week (including misses), throttled, pauses on any error. Keep it that way.
 - No third-party fonts, CDNs or hosted services; the privacy notice promises this.
 - KISS everywhere.
 
