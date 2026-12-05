@@ -1,4 +1,4 @@
-"""PreToolUse hook: block .env reads, non-conventional commits and PR titles, ask before deleting git and gh commands."""
+"""PreToolUse hook: block .env reads, non-conventional commits and PR titles, ask before deleting git and gh things."""
 
 import json
 import re
@@ -41,7 +41,7 @@ def check(tool: str, args: dict) -> tuple[str, str] | None:
         return "deny", ENV_REASON
 
     if (
-        re.search(r"\bgit\s+commit\b", cmd)
+        re.search(CMD_START + r"git\s+commit\b", cmd)
         and not re.search(r"--no-edit|--fixup|--squash", cmd)
         and not COMMIT_HEADER.search(cmd)
     ):
