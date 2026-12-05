@@ -137,14 +137,23 @@ async def test_expand_takes_owned_items_from_one_pool(gw2):
 
 
 @respx.mock
-async def test_expand_crafts_tradable_parts_when_ingredients_are_owned(gw2):
+async def test_expand_crafts_tradable_parts_when_ingredients_are_owned_and_cheap(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api())
     wiki: Any = FakeWiki(FORGE)
-    plan = await expand(gw2, wiki, 1, Counter({7: 5, 2: 1}), None)
+    plan = await expand(gw2, wiki, 1, Counter({7: 5, 2: 1}), None, "cheap")
     assert plan.steps[3].action == "craft"
     assert (plan.steps[7].have, plan.steps[7].need) == (5, 20)
     assert (plan.steps[2].have, plan.steps[2].need) == (1, 1)
     assert 5 not in plan.steps and 6 not in plan.steps  # an owned gift covers its subtree
+
+
+@respx.mock
+async def test_expand_buys_tradable_parts_when_ingredients_are_owned_and_fast(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api())
+    wiki: Any = FakeWiki(FORGE)
+    plan = await expand(gw2, wiki, 1, Counter({7: 5}), None, "fast")
+    assert plan.steps[3].action == "buy"
+    assert 7 not in plan.steps
 
 
 @respx.mock
@@ -302,7 +311,7 @@ async def test_plan_buys_tradable_parts_when_fast_and_crafts_them_when_cheaper(g
 
 @respx.mock
 async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
-    # The Precursor also takes 3 Ore here, and is crafted since some Dust is owned.
+    # The Precursor also takes 3 Ore here, and the cheapest plan crafts it since some Dust is owned.
     precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 4, "count": 3}]}
     account = {
         "/recipes": {**RECIPES, 30: precursor},
@@ -314,7 +323,7 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api(account))
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE), {"inventories"}), 1, "Legend")
     assert isinstance(returned, ToolReturn)
-    tree = returned.metadata["plan"]["fast"]["tree"]
+    tree = returned.metadata["plan"]["cheap"]["tree"]
 
     def shape(node):
         return [(p["name"], p["have"], p["need"], shape(p)) for p in node["parts"]]
@@ -328,7 +337,8 @@ async def test_plan_lists_a_shared_ingredient_under_each_part(gw2):
 
 @respx.mock
 async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
-    # The Precursor also takes 3 Shards. The Karma pays for the Shards of one place, but not for all 6.
+    # The Precursor also takes 3 Shards, and the cheapest plan crafts it from owned Dust. The Karma pays for the Shards
+    # of one place, but not for all 6.
     precursor = {**RECIPES[30], "ingredients": [*RECIPES[30]["ingredients"], {"type": "Item", "id": 6, "count": 3}]}
     account = {
         "/recipes": {**RECIPES, 30: precursor},
@@ -347,9 +357,7 @@ async def test_plan_buys_an_item_used_in_several_places_from_one_vendor(gw2):
     }
     returned = await plan_legendary(ctx_for(gw2, FakeWiki(FORGE, offers), {"inventories", "wallet"}), 1, "Legend")
     assert isinstance(returned, ToolReturn)
-    result: Any = returned.return_value
-    assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["Vendor: Coin Trader"] * 2
-    assert returned.metadata["plan"]["fast"]["shopping"]["vendors"] == [
+    assert returned.metadata["plan"]["cheap"]["shopping"]["vendors"] == [
         {
             "id": 6,
             "name": "Shard",
@@ -549,7 +557,7 @@ async def test_expand_adds_a_recipe_sheet_once_for_unknown_recipes(gw2, known, s
     # Gift and Precursor are both crafted, with owned Dust, and their recipes are learned from the same sheet.
     respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/recipes": LEARNED}))
     wiki: Any = FakeWiki(FORGE, sheets={20: 8, 30: 8})
-    plan = await expand(gw2, wiki, 1, Counter({7: 5}), None, known=known)
+    plan = await expand(gw2, wiki, 1, Counter({7: 5}), None, "cheap", known=known)
     assert (plan.steps[8].need if 8 in plan.steps else None) == sheet_need
 
 
