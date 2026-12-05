@@ -1,6 +1,7 @@
 import json
 import sqlite3
 import time
+from contextlib import closing
 
 from app.transcripts import SCHEMA, Record, Transcripts, scrub
 from tests.test_agent import KEY
@@ -53,7 +54,7 @@ def test_chats_are_listed_per_user_newest_first(monkeypatch):
 
 def test_user_id_column_is_added_to_old_databases(tmp_path):
     path = tmp_path / "transcripts.db"
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db:
         db.executescript(SCHEMA.replace(",\n    user_id TEXT", ""))
     with Transcripts(path) as transcripts:
         transcripts.add(Record("a", "m", "hi", user_id="u1"))
