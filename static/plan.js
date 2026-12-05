@@ -161,14 +161,15 @@ function objective(o, q, currencyNames) {
   return li;
 }
 
-// The item's icon filled from the bottom by the share done, with the count over it. The icon is dimmed until done,
-// grey while locked, and a done one has a star glowing behind it.
+// The item's icon filled from the bottom by the share done, with the count over it until done, as achievements in
+// the game have. The icon is dimmed until done and grey while locked.
 function tile(id, done, all, status) {
   const box = element("div", `tile ${status}`);
   const share = all ? Math.round((done / all) * 100) : 0;
   const fill = element("div", share ? "fill" : "fill empty");
   fill.style.height = `${share}%`;
-  box.append(icon("item", id, ""), fill, element("span", "num", status === "done" ? "✓" : `${done}/${all}`));
+  box.append(icon("item", id, ""), fill);
+  if (status !== "done") box.append(element("span", "num", `${done}/${all}`));
   return box;
 }
 

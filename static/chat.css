@@ -106,9 +106,9 @@
 .plan-prices button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; }
 .plan-prices button[aria-pressed="true"] { color: var(--surface); background: var(--gold); border-color: var(--gold); }
 /* Tiles: the item's icon, filled from the bottom in gold by the share of objectives done, like achievements in the
-   game. The icon is dimmed until done and grey while locked. A done tile glows. */
+   game. The icon is dimmed until done and grey while locked. */
 .plan .tile {
-  position: relative; isolation: isolate; flex: none; width: 44px; height: 44px;
+  position: relative; flex: none; width: 44px; height: 44px;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px;
 }
 .plan-head .tile { width: 72px; height: 72px; border-width: 2px; }
@@ -116,10 +116,6 @@
 .plan .tile > .icon[src] { width: 100%; height: 100%; margin: 0; border-radius: 3px; vertical-align: top; opacity: 0.5; }
 .plan .tile.locked > .icon { filter: grayscale(1); opacity: 0.4; }
 .plan .tile.done > .icon { opacity: 1; }
-.plan .tile.done::before {
-  content: ""; position: absolute; inset: -40%; z-index: -1;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--wash, var(--gold-hi)) 80%, transparent), transparent);
-}
 .plan .tile .fill {
   position: absolute; inset: auto 0 0; border-radius: 0 0 3px 3px;
   background: linear-gradient(to top, color-mix(in srgb, var(--gold) 70%, transparent), color-mix(in srgb, var(--gold-hi) 30%, transparent));
@@ -153,11 +149,11 @@
 .plan .quest .title { font-weight: 600; text-align: left; }
 .plan .quest .title:hover { color: var(--gold); }
 .plan .quest.locked .title { color: var(--muted); }
-/* Done quests like completed achievements in the game: a wash of color from behind the tile and a Completed label.
+/* Done quests like completed achievements in the game: a wash of color from the top left and a Completed label.
    --wash is the icon's color, set by plan.js, else gold. */
 .plan .quest.done {
   padding-left: var(--space-2); border-radius: var(--radius-sm);
-  background: linear-gradient(to right, color-mix(in srgb, var(--wash, var(--gold)) 35%, transparent), transparent 70%);
+  background: linear-gradient(to bottom right, color-mix(in srgb, var(--wash, var(--gold)) 35%, transparent), transparent 70%);
 }
 .plan .completed { margin-top: 2px; font-size: var(--text-sm); color: color-mix(in srgb, var(--wash, var(--gold)) 75%, var(--fg)); }
 /* Where and cost as small tags under the title. */
