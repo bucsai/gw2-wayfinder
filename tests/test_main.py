@@ -1,8 +1,10 @@
 import json
 
+import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
+from pydantic_ai.exceptions import ContentFilterError, UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
@@ -16,7 +18,7 @@ from pydantic_ai.models.function import AgentInfo, DeltaToolCall, FunctionModel
 
 from app import agent as agent_module
 from app import config
-from app.gw2 import BASE_URL
+from app.gw2 import BASE_URL, GW2Error
 from app.sessions import user_id
 from app.transcripts import Record
 from app.wiki import API_URL as WIKI_API_URL
@@ -490,3 +492,64 @@ def test_plans_show_again_in_history_and_kept_chats(client):
     client.app.state.transcripts.add(record)
     [_, reopened] = post(client, "/api/chats/open", session_id, chat_id="chat1").json()["messages"]
     assert reopened["plans"] == [RESTORED_PLAN]
+
+
+@pytest.mark.parametrize(
+    ("error", "message"),
+    [
+        (ContentFilterError("blocked"), "Sorry, I can't help with that request."),
+        (UsageLimitExceeded("too many requests"), "That question needed too many steps. Try a narrower question."),
+    ],
+)
+def test_model_errors_are_explained_to_the_user(client, error, message):
+    async def failing(messages, info: AgentInfo):
+        raise error
+        yield ""
+
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    with agent_module.agent.override(model=FunctionModel(stream_function=failing)):
+        response = post(client, "/api/chat", session_id, message="hi")
+    assert json.loads(response.text.splitlines()[-1]) == {"error": message}
+
+
+def test_messages_are_rate_limited(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    while client.app.state.sessions.allow("message", KEY):
+        pass
+    assert post(client, "/api/chat", session_id, message="hi").status_code == 429
+
+
+def test_chats_cannot_change_while_an_answer_runs(client):
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    client.app.state.sessions.start_run(KEY)
+    assert post(client, "/api/chats/open", session_id, chat_id=None).status_code == 409
+    assert post(client, "/api/chats/delete", session_id).status_code == 409
+
+
+def test_answer_is_sent_when_saving_the_transcript_fails(client, monkeypatch, caplog):
+    def fail(record):
+        raise RuntimeError("Zoe Lightfoot")
+
+    monkeypatch.setattr(client.app.state.transcripts, "add", fail)
+    session_id = client.post("/api/session", headers={"X-GW2-Key": KEY}).json()["session_id"]
+    events = say(client, session_id, "hi")
+    assert "".join(e.get("text", "") for e in events) == "Hello Zoe Lightfoot\nof Knights of Ascalon"
+    assert not any("transcript" in e or "error" in e for e in events)
+    assert "RuntimeError" in caplog.text and "Zoe" not in caplog.text
+
+
+def test_icons_are_missing_when_the_api_fails(client, monkeypatch):
+    async def api_down(*args, **kwargs):
+        raise GW2Error("GW2 API returned HTTP 503.")
+
+    gw2 = client.app.state.gw2
+    monkeypatch.setattr(gw2, "get_cached", api_down)
+    monkeypatch.setattr(gw2, "get_many", api_down)
+    assert client.get("/icons/profession/Warrior.png").status_code == 404
+    assert client.get("/icons/item/2.png").status_code == 404
+
+
+def test_icons_are_missing_when_the_download_fails(client, monkeypatch):
+    monkeypatch.setitem(test_agent.RESPONSES, "/v2/items", [{"id": 3, "name": "Mystic Coin", "icon": ICON_URL}])
+    respx.get(ICON_URL).mock(side_effect=httpx.ConnectError("down"))
+    assert client.get("/icons/item/3.png").status_code == 404

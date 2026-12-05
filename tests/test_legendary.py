@@ -21,6 +21,7 @@ from app.tools.sources import (
     rank_offers,
     reward_track_text,
 )
+from app.wiki import WikiUnavailable
 
 # Legend (1) = Gift (2) + Precursor (3) + 2 Ore (4), in the Mystic Forge.
 # Gift (2) = 10 Ingot (5) + 3 Shard (6) + 100 Karma, crafted. Precursor (3) = 20 Dust (7), crafted.
@@ -554,3 +555,30 @@ async def test_plan_uses_a_known_source_of_an_item_to_get(gw2, monkeypatch):
     assert isinstance(returned, ToolReturn)
     result: Any = returned.return_value
     assert [s["how"] for s in result["steps"] if s["item"] == "Shard"] == ["World Completion: Central Tyria"]
+
+
+class DownWiki(FakeWiki):
+    async def vendor_offers(self, ids, on_fetch=None):
+        raise WikiUnavailable()
+
+    async def reward_tracks(self, ids, on_fetch=None):
+        raise WikiUnavailable()
+
+
+@respx.mock
+async def test_plan_says_when_the_wiki_is_down(gw2):
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api({"/currencies": {}}))
+    returned = await plan_legendary(ctx_for(gw2, DownWiki(FORGE)), 1, "Legend")
+    assert isinstance(returned, ToolReturn)
+    result: Any = returned.return_value
+    assert [s["item"] for s in result["steps"]][:2] == ["Legend", "Gift"]
+    assert any("could not be read from the wiki" in n for n in result["notes"])
+
+
+@respx.mock
+async def test_item_sources_says_when_the_wiki_is_down(gw2):
+    gw2.cache.set(REWARDS_KEY, {})
+    respx.route(url__startswith=BASE_URL).mock(side_effect=gw2_api())
+    result = await item_sources(ctx_for(gw2, DownWiki()), [4], {4: 1})
+    assert [i["item"] for i in result["items"]] == ["Ore"]
+    assert any("missing for now" in n for n in result["notes"])

@@ -331,6 +331,7 @@ class WikiClient:
             try:
                 response = await self.http.get(url, params=params, headers={"User-Agent": USER_AGENT})
             except httpx.HTTPError as e:
+                self._pause(None)
                 raise WikiUnavailable() from e
             finally:
                 self._last_request = time.monotonic()
@@ -339,9 +340,9 @@ class WikiClient:
                 raise WikiUnavailable()
             return response
 
-    def _pause(self, response: httpx.Response) -> None:
-        """Pause on any failure so a struggling wiki gets no further traffic."""
-        self._paused_until = time.monotonic() + _retry_after(response)
+    def _pause(self, response: httpx.Response | None) -> None:
+        """Pause on any failure so a struggling wiki gets no further traffic. response is None after a network error."""
+        self._paused_until = time.monotonic() + (DEFAULT_PAUSE if response is None else _retry_after(response))
 
 
 def _retry_after(response: httpx.Response) -> float:
