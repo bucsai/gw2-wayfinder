@@ -210,8 +210,8 @@ async def expand(
 ) -> Plan:
     """Walk the recipe tree level by level, so each level needs one batched wiki query.
 
-    The item itself is always made. Tradable parts are bought, unless the player owns something to craft them from or,
-    in the cheap mode, their ingredients cost less at buy-order prices. Parts that can be neither made nor bought are
+    The item itself is always made. Tradable parts are bought, unless in the cheap mode the player owns something to
+    craft them from or their ingredients cost less at buy-order prices. Parts that can be neither made nor bought are
     bought from a vendor, with the items the vendor wants as parts, unless elsewhere returns them as gotten another
     way. Other parts are left to get.
     A crafted part whose recipe is learned from a recipe sheet and not in known recipe ids gets the sheet as a part,
@@ -255,8 +255,13 @@ async def expand(
                     and (
                         id_ == item_id
                         or id_ not in buyable
-                        or any(pool[x["id"]] for x in recipe["ingredients"] if x["type"] == "Item")
-                        or (mode == "cheap" and _cheaper_to_craft(recipe, prices[id_], ingredient_prices, mode))
+                        or (
+                            mode == "cheap"
+                            and (
+                                any(pool[x["id"]] for x in recipe["ingredients"] if x["type"] == "Item")
+                                or _cheaper_to_craft(recipe, prices[id_], ingredient_prices, mode)
+                            )
+                        )
                     )
                 ):
                     step.action, step.recipe = recipe["action"], recipe
