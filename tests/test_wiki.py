@@ -7,7 +7,16 @@ import respx
 
 from app.cache import Cache
 from app.config import USER_AGENT
-from app.wiki import API_URL, CACHE_TTL, IMAGES_URL, WikiClient, WikiUnavailable, html_to_text
+from app.wiki import (
+    API_URL,
+    CACHE_TTL,
+    DEFAULT_PAUSE,
+    IMAGES_URL,
+    WikiClient,
+    WikiUnavailable,
+    _retry_after,
+    html_to_text,
+)
 
 PAGE = {
     "parse": {
@@ -428,3 +437,8 @@ async def test_legendaries_are_listed_once_and_cached(wiki):
     assert (
         "[[Has equipment supertype::Weapon||Armor||Trinket||Back item]]" in route.calls.last.request.url.params["query"]
     )
+
+
+@pytest.mark.parametrize(("header", "pause"), [("soon", DEFAULT_PAUSE), ("1", 5), ("9999", 600)])
+async def test_retry_after_is_kept_within_bounds(header, pause):
+    assert _retry_after(httpx.Response(503, headers={"Retry-After": header})) == pause
