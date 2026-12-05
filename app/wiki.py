@@ -1,7 +1,7 @@
 """Client for the official GW2 Wiki (MediaWiki API).
 
 The wiki is a community resource, so traffic is kept to a minimum:
-results are cached forever (including misses), requests run one at a time
+results are cached for a week (including misses), requests run one at a time
 with a minimum interval, identical requests in flight are merged, and
 throttling responses pause all requests.
 """
@@ -29,6 +29,7 @@ MAX_HINT_CHARS = 300
 LEGENDARY_KINDS = ("Weapon", "Armor", "Trinket", "Back item")  # wiki equipment supertypes, without relics
 HINT_PROPERTIES = ("Has collection hint", "Has game description")
 DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
+CACHE_TTL = 7 * 24 * 3600  # seconds, so wiki edits show up within a week
 
 
 class WikiUnavailable(Exception):
@@ -238,7 +239,7 @@ class WikiClient:
         return await self._cached("wiki:legendaries", load, None)
 
     async def _per_id(self, kind: str, ids, load: Callable[[list], Awaitable[dict]]) -> dict:
-        """Cache semantic query results per id, forever and including misses. Returns found ids only."""
+        """Cache semantic query results per id, including misses. Returns found ids only."""
         result, missing = {}, []
         for id_ in dict.fromkeys(ids):
             value = self.cache.get(f"wiki:{kind}:{id_}")
@@ -250,7 +251,7 @@ class WikiClient:
             batch = missing[i : i + ASK_BATCH]
             found = await load(batch)
             for id_ in batch:
-                self.cache.set(f"wiki:{kind}:{id_}", found.get(id_))
+                self.cache.set(f"wiki:{kind}:{id_}", found.get(id_), CACHE_TTL)
             result.update(found)
         return result
 
@@ -302,7 +303,7 @@ class WikiClient:
         self._in_flight[key] = future
         try:
             value = await load()
-            self.cache.set(key, value)
+            self.cache.set(key, value, CACHE_TTL)
             future.set_result(value)
             return value
         except Exception as e:

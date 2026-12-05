@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 import httpx
 import pytest
@@ -6,7 +7,7 @@ import respx
 
 from app.cache import Cache
 from app.config import USER_AGENT
-from app.wiki import API_URL, IMAGES_URL, WikiClient, WikiUnavailable, html_to_text
+from app.wiki import API_URL, CACHE_TTL, IMAGES_URL, WikiClient, WikiUnavailable, html_to_text
 
 PAGE = {
     "parse": {
@@ -43,6 +44,16 @@ async def test_missing_page_is_cached(wiki):
     assert await wiki.page("Nope") is None
     assert await wiki.page("Nope") is None
     assert route.call_count == 1
+
+
+@respx.mock
+async def test_cached_page_expires(wiki, monkeypatch):
+    route = respx.get(API_URL).respond(200, json={"error": {"code": "missingtitle"}})
+    await wiki.page("Nope")
+    now = time.time()
+    monkeypatch.setattr("app.cache.time.time", lambda: now + CACHE_TTL + 1)
+    await wiki.page("Nope")
+    assert route.call_count == 2
 
 
 @respx.mock
@@ -203,6 +214,16 @@ async def test_items_are_cached_per_id_with_misses(wiki):
     assert "[[Has game id::20797||19677||1]]" in route.calls.last.request.url.params["query"]
     assert await wiki.items([1, 20797]) == {20797: items[20797]}
     assert route.call_count == 1
+
+
+@respx.mock
+async def test_cached_items_expire(wiki, monkeypatch):
+    route = respx.get(API_URL).respond(200, json=ITEMS)
+    await wiki.items([20797, 1])
+    now = time.time()
+    monkeypatch.setattr("app.cache.time.time", lambda: now + CACHE_TTL + 1)
+    await wiki.items([20797, 1])
+    assert route.call_count == 2
 
 
 @respx.mock
