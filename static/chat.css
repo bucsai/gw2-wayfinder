@@ -106,8 +106,7 @@
 .plan-prices button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; border-left: 0; }
 .plan-prices button[aria-pressed="true"] { color: var(--surface); background: var(--gold); border-color: var(--gold); }
 /* Tiles: the item's icon, filled from the bottom in gold by the share of objectives done, like achievements in the
-   game. The icon is dimmed until done and grey while locked. A done tile has a blurred star behind it, which shows
-   around the icon. */
+   game. The icon is dimmed until done and grey while locked. A done tile glows. */
 .plan .tile {
   position: relative; isolation: isolate; flex: none; width: 44px; height: 44px;
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px;
@@ -118,8 +117,8 @@
 .plan .tile.locked > .icon { filter: grayscale(1); opacity: 0.4; }
 .plan .tile.done > .icon { opacity: 1; }
 .plan .tile.done::before {
-  content: ""; position: absolute; inset: -28%; z-index: -1; background: url("logo.svg") center / contain no-repeat;
-  filter: blur(4px);
+  content: ""; position: absolute; inset: -40%; z-index: -1;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--wash, var(--gold-hi)) 80%, transparent), transparent);
 }
 .plan .tile .fill {
   position: absolute; inset: auto 0 0; border-radius: 0 0 3px 3px;
@@ -153,7 +152,14 @@
 .plan .quest .body { flex: 1; min-width: 0; }
 .plan .quest .title { font-weight: 600; text-align: left; }
 .plan .quest .title:hover { color: var(--gold); }
-.plan .quest:is(.locked, .done) .title { color: var(--muted); }
+.plan .quest.locked .title { color: var(--muted); }
+/* Done quests like completed achievements in the game: a wash of color from behind the tile and a Completed label.
+   --wash is gold. */
+.plan .quest.done {
+  padding-left: var(--space-2); border-radius: var(--radius-sm);
+  background: linear-gradient(to right, color-mix(in srgb, var(--wash, var(--gold)) 35%, transparent), transparent 70%);
+}
+.plan .completed { margin-top: 2px; font-size: var(--text-sm); color: color-mix(in srgb, var(--wash, var(--gold)) 75%, var(--fg)); }
 /* Where and cost as small tags under the title. */
 .plan .tags { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); margin-top: 2px; }
 .plan .tags > * { padding: 1px 6px; font-size: 0.8rem; color: var(--muted); background: var(--surface-2); border-radius: var(--radius-sm); }

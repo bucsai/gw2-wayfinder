@@ -109,7 +109,7 @@ function questItem(q, goal, currencyNames, expanded) {
   const tags = element("div", "tags");
   if (q.how) tags.append(element("span", "", q.how));
   tags.append(...costTags(q.cost, currencyNames));
-  body.append(title, tags);
+  body.append(title, q.done ? element("div", "completed", "Completed") : tags);
   if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
   body.append(list);
   item.append(tile(q.id, finished, q.objectives.length, status), body);
