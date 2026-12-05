@@ -3,13 +3,12 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
-html {
-  scrollbar-gutter: stable;
-  background: var(--bg);
-}
+html { background: var(--bg); }
 
+/* The left margin equals the scrollbar width, so content stays put when a scrollbar appears. */
 body {
   margin: 0;
+  margin-left: calc(100vw - 100%);
   min-height: 100vh;
   display: flex;
   flex-direction: column;
