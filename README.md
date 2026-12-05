@@ -48,7 +48,7 @@ The agent is built with [Pydantic AI](https://ai.pydantic.dev). It has tools for
 Details:
 
 - Tools that need a permission the key lacks are hidden from the agent.
-- Wiki results are cached for a week. Wiki requests run one at a time, at most one per second, and pause when the wiki is busy. A chat makes at most 50 of them.
+- Wiki results are cached for a week. Wiki requests run one at a time, at most one per second, and pause when the wiki is busy. A chat makes at most 100 of them.
 - Icons are fetched once from render.guildwars2.com or the wiki, cached and served from `/icons/{kind}/{id}.png`.
 - Usage limits per API key, in any 10 minutes: 20 messages and 5 new chats. One answer per key runs at a time, and at most 5 across the server.
 - Kept chats store each answer as the model saw it, with its tools, tokens, errors and rating. They are linked to a user ID, an HMAC of the GW2 account ID with `USER_ID_SECRET`, which also keeps aliases stable across chats. An old chat reaches the model only when the user opens it.
