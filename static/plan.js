@@ -53,8 +53,8 @@ function costTags(byCurrency, currencyNames) {
   return Object.entries(byCurrency).map(([id, count]) => cost({ [id]: count }, currencyNames));
 }
 
-// The next step, then the other quests that can be started, the locked ones, everything to buy at once and the done
-// ones. Quests are in recipe order with parts first, the order the owned items are counted in.
+// Everything to buy, the next step, then the other quests that can be started, the locked ones and the done ones.
+// Quests are in recipe order with parts first, the order the owned items are counted in.
 function questLog(view, goal, currencyNames) {
   const open = view.quests.filter((q) => !q.done);
   const available = open.filter((q) => !q.needs.length);
@@ -62,25 +62,24 @@ function questLog(view, goal, currencyNames) {
   const done = view.quests.filter((q) => q.done);
   const quest = (q, expanded = false) => questItem(q, goal, currencyNames, expanded);
   const log = [];
+  if (open.length) {
+    const total = cost(Object.fromEntries(view.totals.map((c) => [c.id, c.need])), currencyNames);
+    log.push(group("Materials to buy", [shoppingList(view.shopping, currencyNames)], false, total, false));
+  }
   if (available.length) {
     log.push(withContent(element("div", "next"), element("div", "eyebrow", "Next step"), quest(available[0], true)));
   }
   if (available.length > 1) log.push(group("Available", available.slice(1).map((q) => quest(q)), true));
-  if (locked.length) log.push(group("Locked", locked.map((q) => quest(q)), true));
-  if (open.length) {
-    const total = cost(Object.fromEntries(view.totals.map((c) => [c.id, c.need])), currencyNames);
-    log.push(group("Buy everything at once", [shoppingList(view.shopping, currencyNames)], false, total));
-  }
-  if (done.length) log.push(group("Done", done.map((q) => quest(q)), false));
+  if (locked.length) log.push(group("Not yet available", locked.map((q) => quest(q)), true));
+  if (done.length) log.push(group("Completed", done.map((q) => quest(q)), false));
   return log;
 }
 
-// A group of quests under a header that folds it.
-function group(label, content, open, extra) {
+// A group under a header that folds it, with the number of quests in it.
+function group(label, content, open, extra, counted = true) {
   const header = element("button");
   header.type = "button";
-  const count = label === "Buy everything at once" ? "" : ` (${content.length})`;
-  header.append(label + count);
+  header.append(counted ? `${label} (${content.length})` : label);
   if (extra) header.append(extra);
   const body = withContent(element("div"), ...content);
   const set = (show) => {
@@ -115,20 +114,22 @@ function questItem(q, goal, currencyNames, expanded) {
   const tags = element("div", "tags");
   if (q.how) tags.append(element("span", "", q.how));
   tags.append(...costTags(q.cost, currencyNames));
-  body.append(title, q.done ? element("div", "completed", "Completed") : tags);
-  if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
-  body.append(list);
-  const box = tile(q.id, finished, q.objectives.length, status);
-  item.append(box, body);
-  if (q.done) washFromIcon(box.querySelector("img"), item);
+  const summary = withContent(element("div", "summary"), title, q.done ? element("div", "completed", "Completed") : tags);
+  if (locked) summary.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
+  // Ask sits beside the summary only, so the objectives use the full width.
+  const head = withContent(element("div", "head"), summary);
   if (!status) {
     const count = q.need - q.have;
     const verb = q.make === "obtain" ? "get" : "make";
     const question = q.make === "achievement"
       ? `How do I complete ${q.source} for ${goal}?`
       : `How do I ${verb} ${count} ${q.name} for ${goal}?`;
-    item.append(askButton("Ask how to do this quest", question));
+    head.append(askButton("Ask how to do this quest", question));
   }
+  body.append(head, list);
+  const box = tile(q.id, finished, q.objectives.length, status);
+  item.append(box, body);
+  if (q.done) washFromIcon(box.querySelector("img"), item);
   return item;
 }
 
@@ -223,10 +224,10 @@ function shoppingList(shopping, currencyNames) {
   const vendors = [...shopping.vendors].sort((a, b) => a.vendor.localeCompare(b.vendor) || byName(a, b));
   if (!tradingPost.length && !vendors.length) return element("p", "note", "Nothing left to buy.");
   const shop = element("table", "plan-totals plan-shopping");
-  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "Cost"), cell("th", "From")));
+  shop.createTHead().append(cell("tr", cell("th", "Buy"), cell("th", "From"), cell("th", "Cost")));
   const row = (item, from, itemCost, items = []) => {
     const name = cell("th", `${item.count.toLocaleString()} `, icon("item", item.id, ""), " ", item.name);
-    return cell("tr", name, cell("td", cost(itemCost, currencyNames, items)), cell("td", from));
+    return cell("tr", name, cell("td", from), cell("td", cost(itemCost, currencyNames, items)));
   };
   shop.createTBody().append(
     ...vendors.map((item) => row(item, wikiLink(item.vendor), item.cost, item.items)),
