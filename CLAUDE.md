@@ -46,7 +46,7 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 
 - Local run is Docker only: `docker compose up --build --watch` (rebuilds on code changes).
 - uv is for checks and tests only: `uv run ruff check`, `uv run ruff format --check`, `uv run pyright`, `uv run pytest -q`.
-- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. The pipeline runs it in the `live-tests` job with the `GW2_TEST_API_KEY` repo secret. It is not required for merging, but a failure stops the deploy.
+- Live test with a real key: `uv run --env-file .env pytest -s --tb=line tests/test_live.py`. It prints result shapes only. The test key has no Revenant or Ranger. The pipeline runs it in the `live-tests` job with the `GW2_TEST_API_KEY` repo secret, on main pushes only, to limit GW2 API calls. A failure stops the deploy. Run it locally before merging changes that risk breaking against the real API.
 - `.env` holds secrets only (`ANTHROPIC_API_KEY`, `USER_ID_SECRET`, `GW2_TEST_API_KEY`). Defaults live in `app/config.py`; the README table lists every option.
 - Limits in `app/sessions.py` and `app/tools/__init__.py` are at their targets. Revisit only based on real use.
 
