@@ -321,4 +321,5 @@
   .plan { padding: var(--space-3); }
   .plan-totals :is(th, td) { padding: 6px; }
   .plan-totals :is(th, td, .coins) { white-space: normal; }
+  .plan ol :is(.where, .vendor) { display: block; width: fit-content; }
 }
