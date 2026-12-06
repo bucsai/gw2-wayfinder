@@ -146,6 +146,8 @@
 .plan .quest { display: flex; gap: var(--space-3); padding: var(--space-2) 0; }
 .plan .quest + .quest { border-top: 1px solid var(--line); }
 .plan .quest .body { flex: 1; min-width: 0; }
+.plan .quest .head { display: flex; gap: var(--space-3); }
+.plan .quest .summary { flex: 1; min-width: 0; }
 /* The tile starts just above the title's capitals, since icons have some empty space at the top. */
 .plan .quest .title { display: block; font-weight: 600; text-align: left; line-height: 1.2; }
 .plan .quest > .tile { margin-top: 0.15em; }

@@ -115,20 +115,22 @@ function questItem(q, goal, currencyNames, expanded) {
   const tags = element("div", "tags");
   if (q.how) tags.append(element("span", "", q.how));
   tags.append(...costTags(q.cost, currencyNames));
-  body.append(title, q.done ? element("div", "completed", "Completed") : tags);
-  if (locked) body.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
-  body.append(list);
-  const box = tile(q.id, finished, q.objectives.length, status);
-  item.append(box, body);
-  if (q.done) washFromIcon(box.querySelector("img"), item);
+  const summary = withContent(element("div", "summary"), title, q.done ? element("div", "completed", "Completed") : tags);
+  if (locked) summary.append(element("p", "needs", `Needs ${q.needs.join(", ")} first`));
+  // Ask sits beside the summary only, so the objectives use the full width.
+  const head = withContent(element("div", "head"), summary);
   if (!status) {
     const count = q.need - q.have;
     const verb = q.make === "obtain" ? "get" : "make";
     const question = q.make === "achievement"
       ? `How do I complete ${q.source} for ${goal}?`
       : `How do I ${verb} ${count} ${q.name} for ${goal}?`;
-    item.append(askButton("Ask how to do this quest", question));
+    head.append(askButton("Ask how to do this quest", question));
   }
+  body.append(head, list);
+  const box = tile(q.id, finished, q.objectives.length, status);
+  item.append(box, body);
+  if (q.done) washFromIcon(box.querySelector("img"), item);
   return item;
 }
 
