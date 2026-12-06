@@ -184,8 +184,9 @@
 /* Costs in several currencies wrap. */
 .plan-shopping { table-layout: fixed; }
 .plan-shopping :is(th, td) { white-space: normal; }
-.plan-shopping thead :nth-child(1) { width: 40%; text-align: left; }
-.plan-shopping thead :nth-child(2) { width: 22%; }
+.plan-shopping :is(th, td):nth-child(-n + 2) { text-align: left; }
+.plan-shopping thead :nth-child(1) { width: 40%; }
+.plan-shopping thead :nth-child(3) { width: 24%; }
 .plan-shopping tbody th { color: inherit; }
 /* Ask buttons, and Wiki links that look the same. */
 .plan .ask {
