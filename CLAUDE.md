@@ -34,6 +34,7 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 - Conventional commits with a scope: `type(scope): summary`. One logical change per commit. Commit freely.
 - Ask before git and gh commands that delete or discard things, such as force pushes, deleting branches or `git reset --hard`. One approval covers one action. Pushes and issue and PR changes need no approval.
 - One issue = one PR. Branch with `gh issue develop N --base main --checkout`; commits reference the issue with `Refs #N`, the PR with `Closes #N`. The maintainer merges.
+- Open PRs without auto-merge and keep pushing to them while iterating. When the maintainer says a PR is done and should auto merge, run `gh pr merge N --auto --squash` on that existing PR. GitHub then merges it once its checks pass.
 - If an issue needs several PRs, split it into sub-issues, one PR each. `gh issue develop` links the branch, and merging a linked branch's PR closes the issue regardless of `Refs`.
 - Tiny chores (typo, docs tweak) need no issue but still go through a PR.
 - Labels: only existing ones (default GitHub set plus `low priority`), usually one type label plus `low priority` when it applies. Label PRs like their issue. Ask before creating a label.
