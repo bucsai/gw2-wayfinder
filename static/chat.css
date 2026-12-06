@@ -166,14 +166,17 @@
 .plan .tags > * { padding: 1px 6px; font-size: 0.8rem; color: var(--muted); background: var(--surface-2); border-radius: var(--radius-sm); }
 .plan .needs { margin: 2px 0 0; font-size: var(--text-sm); color: var(--muted); }
 .plan ol { margin: var(--space-2) 0 0; padding: 0; list-style: none; }
-.plan ol li { display: flex; align-items: center; gap: var(--space-2); padding: 4px 6px; border-radius: 3px; }
+.plan ol li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); padding: 4px 6px; border-radius: 3px;
+}
 .plan ol li:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
-.plan ol li > span:nth-child(2) { flex: 1; min-width: 0; }
+/* On narrow screens the price goes on its own line, right aligned, instead of squeezing the text. */
+.plan ol li > span:nth-child(2) { flex: 1 1 12em; min-width: 0; }
 /* Vendor links take the color of the text around them: muted in quest steps, the default in the materials to buy. */
 .plan .vendor { color: inherit; }
 .plan ol :is(.where, .vendor) { font-size: 0.85rem; color: var(--muted); }
 .plan .vendor:hover { color: var(--gold); }
-.plan ol .price { flex: none; text-align: right; font-size: 0.85rem; color: var(--muted); }
+.plan ol .price { flex: none; margin-left: auto; text-align: right; font-size: 0.85rem; color: var(--muted); }
 .plan ol li:is(.done, .waiting) > span:nth-child(2) { color: var(--muted); }
 .plan .box {
   display: inline-grid; place-content: center; flex: none; width: 0.8em; height: 0.8em; font-size: 0.8em; line-height: 1;
