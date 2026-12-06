@@ -62,10 +62,7 @@ function questLog(view, goal, currencyNames) {
   const done = view.quests.filter((q) => q.done);
   const quest = (q, expanded = false) => questItem(q, goal, currencyNames, expanded);
   const log = [];
-  if (open.length) {
-    const total = cost(Object.fromEntries(view.totals.map((c) => [c.id, c.need])), currencyNames);
-    log.push(group("Materials to buy", [shoppingList(view.shopping, currencyNames)], false, total, false));
-  }
+  if (open.length) log.push(group("Materials to buy", [shoppingList(view.shopping, currencyNames)], false, false));
   if (available.length) {
     log.push(withContent(element("div", "next"), element("div", "eyebrow", "Next step"), quest(available[0], true)));
   }
@@ -76,11 +73,10 @@ function questLog(view, goal, currencyNames) {
 }
 
 // A group under a header that folds it, with the number of quests in it.
-function group(label, content, open, extra, counted = true) {
+function group(label, content, open, counted = true) {
   const header = element("button");
   header.type = "button";
   header.append(counted ? `${label} (${content.length})` : label);
-  if (extra) header.append(extra);
   const body = withContent(element("div"), ...content);
   const set = (show) => {
     body.hidden = !show;
