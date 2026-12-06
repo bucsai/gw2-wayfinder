@@ -142,7 +142,6 @@
 }
 .plan .group > button::before { content: "▾"; color: var(--gold); }
 .plan .group > button[aria-expanded="false"]::before { content: "▸"; }
-.plan .group > button .cost { margin-left: auto; font: inherit; letter-spacing: 0; text-transform: none; }
 .plan .quest { display: flex; gap: var(--space-3); padding: var(--space-2) 0; }
 .plan .quest + .quest { border-top: 1px solid var(--line); }
 .plan .quest .body { flex: 1; min-width: 0; }
