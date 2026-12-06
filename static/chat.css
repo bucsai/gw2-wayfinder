@@ -169,7 +169,7 @@
 .plan ol li { display: flex; align-items: center; gap: var(--space-2); padding: 4px 6px; border-radius: 3px; }
 .plan ol li:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 70%, transparent); }
 .plan ol li > span:nth-child(2) { flex: 1; min-width: 0; }
-/* Vendor links take the color of the text around them: muted in quest steps, the default in the shopping list. */
+/* Vendor links take the color of the text around them: muted in quest steps, the default in the materials to buy. */
 .plan .vendor { color: inherit; }
 .plan ol :is(.where, .vendor) { font-size: 0.85rem; color: var(--muted); }
 .plan .vendor:hover { color: var(--gold); }

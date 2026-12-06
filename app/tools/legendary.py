@@ -415,8 +415,8 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
     Recipe sheets for recipes the account does not know yet are parts of the steps that need them. Items a vendor
     wants in payment are parts of what it sells. Parts from an unfinished achievement have achievement_left, what it
     still asks for, and their cost includes its items to buy.
-    The widget shows the plan as quests, one per made part, with the next one to do first. It also has a shopping list
-    and can show the cheapest plan instead: buy-order prices, with tradable parts crafted when that is cheaper.
+    The widget shows the plan as quests, one per made part, with the next one to do first. It also lists the materials
+    to buy and can show the cheapest plan instead: buy-order prices, with tradable parts crafted when that is cheaper.
     """
     gw2, wiki, permissions = ctx.deps.gw2, ctx.deps.wiki, ctx.deps.session.permissions
     root = (await gw2.get_many("/items", [item_id], STATIC_TTL)).get(item_id)
