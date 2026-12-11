@@ -8,18 +8,22 @@ throttling responses pause all requests.
 
 import asyncio
 import base64
+import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
 from html.parser import HTMLParser
 from typing import Any
+from urllib.parse import unquote
 
 import httpx
 
 from app.cache import MISS, Cache
 from app.config import USER_AGENT
 
+log = logging.getLogger("wayfinder")
 API_URL = "https://wiki.guildwars2.com/api.php"
+PAGE_URL = re.compile(r"(?:https?://)?wiki\.guildwars2\.com/(?:wiki/|index\.php\?title=)([^?&#]*)", re.IGNORECASE)
 IMAGES_URL = "https://wiki.guildwars2.com/images/"
 IMAGE_TYPES = {"image/png", "image/jpeg"}
 MIN_INTERVAL = 1.0
@@ -62,11 +66,12 @@ class WikiClient:
                 on_fetch()
             return _parse_search(await self._request(_search_params(suggestion))) or results
 
+        query = _title(query)
         return await self._cached(f"wiki:search:{query.strip().lower()}", load, on_fetch)
 
     async def page(self, title: str, on_fetch: Callable[[], None] | None = None) -> dict | None:
         """Return {title, ids, text} for a page, or None if it does not exist."""
-        title = title.strip().replace("_", " ")
+        title = _title(title).split("#")[0]
         title = title[:1].upper() + title[1:]
         params = {"action": "parse", "page": title, "prop": "text|wikitext", "redirects": "1"}
         return await self._cached(f"wiki:page:{title}", lambda: self._parsed(params, _parse_page), on_fetch)
@@ -299,6 +304,7 @@ class WikiClient:
             data = await self._request({"action": "ask", "query": f"{query}|limit={ASK_LIMIT}|offset={offset}"})
             # A failed query can come back as a normal response with warnings and no results. Don't cache it.
             if "query" not in data or "warnings" in data or data["query"].get("errors"):
+                log.warning("Wiki query failed")
                 self._paused_until = time.monotonic() + DEFAULT_PAUSE
                 raise WikiUnavailable()
             page = data["query"].get("results") or {}
@@ -353,6 +359,7 @@ class WikiClient:
         data = response.json()
         error = data.get("error", {}).get("code")
         if error and error != "missingtitle":
+            log.warning("Wiki error %s", error)
             self._pause(response)
             raise WikiUnavailable()
         return data
@@ -366,11 +373,13 @@ class WikiClient:
             try:
                 response = await self.http.get(url, params=params, headers={"User-Agent": USER_AGENT})
             except httpx.HTTPError as e:
+                log.warning("Wiki request failed: %s", type(e).__name__)
                 self._pause(None)
                 raise WikiUnavailable() from e
             finally:
                 self._last_request = time.monotonic()
             if response.status_code != 200:
+                log.warning("Wiki status %s", response.status_code)
                 self._pause(response)
                 raise WikiUnavailable()
             return response
@@ -385,6 +394,15 @@ def _retry_after(response: httpx.Response) -> float:
         return min(max(float(response.headers.get("Retry-After", DEFAULT_PAUSE)), 5), 600)
     except ValueError:
         return DEFAULT_PAUSE
+
+
+def _title(text: str) -> str:
+    """A page title from a title or a wiki link, such as https://wiki.guildwars2.com/wiki/Mystic_Coin#Acquisition. A
+    link sent to the wiki as a title is refused with a 403."""
+    text = text.strip()
+    if match := PAGE_URL.match(text):
+        text = unquote(match.group(1))
+    return text.replace("_", " ").strip()
 
 
 def _any(values) -> str:

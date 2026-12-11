@@ -489,3 +489,26 @@ async def test_network_errors_pause(wiki):
 @pytest.mark.parametrize(("header", "pause"), [("soon", DEFAULT_PAUSE), ("1", 5), ("9999", 600)])
 async def test_retry_after_is_kept_within_bounds(header, pause):
     assert _retry_after(httpx.Response(503, headers={"Retry-After": header})) == pause
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "https://wiki.guildwars2.com/wiki/Mystic_Coin#Acquisition",
+        "wiki.guildwars2.com/wiki/Mystic%20Coin",
+        "https://wiki.guildwars2.com/index.php?title=Mystic_Coin&action=edit",
+        "Mystic Coin#Acquisition",
+    ],
+)
+@respx.mock
+async def test_page_accepts_links_and_sections(wiki, title):
+    route = respx.get(API_URL).respond(200, json=PAGE)
+    await wiki.page(title)
+    assert route.calls.last.request.url.params["page"] == "Mystic Coin"
+
+
+@respx.mock
+async def test_search_turns_a_link_into_its_title(wiki):
+    route = respx.get(API_URL).respond(200, json={"query": {"search": []}})
+    await wiki.search("https://wiki.guildwars2.com/wiki/Legendary_Relic#Acquisition")
+    assert route.calls.last.request.url.params["srsearch"] == "Legendary Relic"
