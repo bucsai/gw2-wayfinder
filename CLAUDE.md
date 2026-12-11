@@ -52,7 +52,7 @@ Guild Wars 2 chat assistant: Pydantic AI agent on claude-haiku-5-5 with GW2 API 
 
 ## Deployment
 
-- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). On main pushes that change the app, `pipeline.yml` builds the image after `lint-and-test` and `live-tests` pass, then calls `deploy.yml`, which runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. Copy `deploy/` changes to the VM by hand.
+- Prod is the OCI VM (`ssh cloudlab`), app in `~/apps/wayfinder` from [deploy/](deploy). On main pushes that change the app, `pipeline.yml` builds the image after `lint-and-test` and `live-tests` pass, then calls `deploy.yml`, which runs `deploy.sh` over SSH. Roll back by running `deploy.yml` with an older `sha-` tag. When a push skipped the build, such as a tests-only fix after failed live tests, run `pipeline.yml` by hand on main: it runs every job and deploys. Copy `deploy/` changes to the VM by hand.
 - Datasette over prod transcripts: `docker compose --profile debug up -d datasette` on the VM, only while reviewing, then stop it.
 - Cloudflare (dashboard managed): the VM's host cloudflared runs the tunnel. It routes apex and www to `localhost:8000` and `ssh.<domain>` to SSH behind Access. www redirects to apex, rate limit of 10 req/10 s per IP on `/api/`.
 - ArenaNet notice lives in the site footer and the README Legal section. No "unofficial fansite" in title or h1.
