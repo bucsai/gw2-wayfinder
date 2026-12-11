@@ -11,7 +11,7 @@ from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import WikiLimitReached, wiki_counter
 from app.tools.account import account_achievements
-from app.tools.legendary import CHANCE_NOTE, expand, list_legendaries, plan_legendary
+from app.tools.legendary import CHANCE_NOTE, expand, plan_legendary
 from app.tools.sources import (
     REWARDS_KEY,
     achievements_by_reward,
@@ -92,12 +92,6 @@ class FakeWiki:
 
     async def reward_tracks(self, ids, on_fetch=None):
         return {i: self.tracks[i] for i in ids if i in self.tracks}
-
-    async def legendaries(self, on_fetch=None):
-        return [
-            {"name": "Aurene's Scale", "id": 96028, "kind": "Weapon", "type": "Shield"},
-            {"name": "Ad Infinitum", "id": 74155, "kind": "Back item", "type": "Back item"},
-        ]
 
     async def items(self, ids, on_fetch=None):
         return {i: self.items_[i] for i in ids if i in self.items_}
@@ -667,11 +661,6 @@ async def test_rewards_index_skips_repeating_achievements(gw2):
 
     await build_rewards_index(gw2)  # the next day: achievements come from the cache
     assert route.call_count == 2
-
-
-async def test_list_legendaries_of_a_kind(gw2):
-    result = await list_legendaries(ctx_for(gw2, FakeWiki()), "Weapon")
-    assert result == {"legendaries": [{"name": "Aurene's Scale", "type": "Shield", "id": 96028}]}
 
 
 @respx.mock

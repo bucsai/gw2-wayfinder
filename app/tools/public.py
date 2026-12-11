@@ -1,3 +1,4 @@
+import re
 from collections import Counter
 
 from pydantic_ai import RunContext
@@ -5,6 +6,7 @@ from pydantic_ai import RunContext
 from app.tools import (
     PRICE_TTL,
     STATIC_TTL,
+    WIKI_FETCHES_PER_FIND,
     WIKI_PAGE_CHARS,
     Deps,
     after_fees,
@@ -17,6 +19,7 @@ from app.tools import (
 )
 
 TIERS = {1: "Adept", 2: "Master", 3: "Grandmaster"}
+MAX_FOUND = 10
 
 
 @tool()
@@ -177,6 +180,28 @@ async def get_skills(ctx: RunContext[Deps], ids: list[int]) -> dict:
         ],
         "unknown_ids": [i for i in ids if i not in skills],
     }
+
+
+@tool()
+async def find_item(ctx: RunContext[Deps], name: str) -> dict:
+    """Find items by name and return their names and ids, best match first. Takes names as players write them,
+    including misspellings and legendary nicknames such as "aurene's shield" for Aurene's Scale."""
+    wiki, on_fetch = ctx.deps.wiki, wiki_counter(ctx.deps, WIKI_FETCHES_PER_FIND)
+    words = _words(name)
+    # Legendaries match by the words of their name and type, such as Shield or Relic.
+    legendaries = [x for x in await wiki.legendaries(on_fetch) if words <= _words(f"{x['name']} {x['type']}")]
+    found = [{"name": x["name"], "id": x["id"]} for x in sorted(legendaries, key=lambda x: _words(x["name"]) != words)]
+    if not found:
+        titles = [r["title"] for r in await wiki.search(name, on_fetch)]
+        ids = await wiki.item_ids(titles, on_fetch)
+        found = [{"name": t, "id": ids[t]} for t in titles if t in ids]
+    if not found:
+        return {"items": [], "note": "No item found by that name."}
+    return {"items": found[:MAX_FOUND]}
+
+
+def _words(name: str) -> set[str]:
+    return set(re.findall(r"\w+", name.lower().replace("'", "")))
 
 
 @tool()
