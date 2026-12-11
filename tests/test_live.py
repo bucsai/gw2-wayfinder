@@ -38,7 +38,8 @@ ARGS = {
     "get_specializations": {"ids": [75]},
     "get_skills": {"ids": [5503]},
 }
-SKIP = {"wiki_search", "wiki_page", "item_sources", "load_capability"}  # no wiki traffic; the planner has its own test
+# No wiki traffic. The planner has its own test.
+SKIP = {"find_item", "wiki_search", "wiki_page", "item_sources", "load_capability"}
 
 
 async def test_all_tools_with_real_key():
