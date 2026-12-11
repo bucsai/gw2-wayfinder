@@ -73,6 +73,10 @@ jobs:
   build-image:
     needs: [changes, lint-and-test, live-tests]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.changes.outputs.image == 'true'
+    # One build at a time, and a waiting build is replaced by a newer one, so deploys run in commit order. On the job,
+    # not the workflow, so a run that skips the build never cancels a waiting one.
+    concurrency:
+      group: build-image
     # The OCI VM is arm64.
     runs-on: ubuntu-24.04-arm
     permissions:
