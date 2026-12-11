@@ -162,7 +162,7 @@ function objective(o, q, currencyNames) {
     text.append(o.name);
     where(`${o.have.toLocaleString()}/${o.need.toLocaleString()}`);
   } else if (o.kind === "part") {
-    text.append(o.name);
+    text.append(o.need > 1 ? `${o.need.toLocaleString()} ${o.name}` : o.name);
     if (waiting) where("from its quest");
   } else {
     if (q.make === "forge") text.append("Combine them in the Mystic Forge");
