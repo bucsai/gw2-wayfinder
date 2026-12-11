@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Runs every job on main, to deploy changes that a push skipped.
+  workflow_dispatch:
 
 jobs:
   # lint-and-test is a required status check, so the workflow always runs and skips it
@@ -11,11 +13,13 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      code: ${{ steps.filter.outputs.code }}
-      image: ${{ steps.filter.outputs.image }}
+      code: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.code }}
+      image: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.image }}
     steps:
       - uses: actions/checkout@v7
+        if: github.event_name != 'workflow_dispatch'
       - id: filter
+        if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@v4
         with:
           filters: |
@@ -55,7 +59,7 @@ jobs:
   # Runs on main only to limit GW2 API calls. A failure stops the deploy.
   live-tests:
     needs: changes
-    if: github.event_name == 'push' && needs.changes.outputs.code == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +72,7 @@ jobs:
 
   build-image:
     needs: [changes, lint-and-test, live-tests]
-    if: github.event_name == 'push' && needs.changes.outputs.image == 'true'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.changes.outputs.image == 'true'
     # The OCI VM is arm64.
     runs-on: ubuntu-24.04-arm
     permissions:
