@@ -188,8 +188,8 @@ async def find_item(ctx: RunContext[Deps], name: str) -> dict:
     including misspellings and legendary nicknames such as "aurene's shield" for Aurene's Scale."""
     wiki, on_fetch = ctx.deps.wiki, wiki_counter(ctx.deps, WIKI_FETCHES_PER_FIND)
     words = _words(name)
-    # Legendaries match by the words of their name and type, such as Shield or Relic.
-    legendaries = [x for x in await wiki.legendaries(on_fetch) if words <= _words(f"{x['name']} {x['type']}")]
+    # Legendaries match by the words of their name and type, such as Shield or Relic, and "legendary".
+    legendaries = [x for x in await wiki.legendaries(on_fetch) if words <= _words(f"legendary {x['name']} {x['type']}")]
     found = [{"name": x["name"], "id": x["id"]} for x in sorted(legendaries, key=lambda x: _words(x["name"]) != words)]
     if not found:
         titles = [r["title"] for r in await wiki.search(name, on_fetch)]
