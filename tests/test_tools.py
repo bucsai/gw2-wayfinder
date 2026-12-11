@@ -264,6 +264,7 @@ async def test_find_item_matches_legendaries_by_name_and_type():
     wiki = FindWiki()
     ctx = find_ctx(wiki)
     assert await find_item(ctx, "aurene's shield") == {"items": [{"name": "Aurene's Scale", "id": 96028}]}
+    assert await find_item(ctx, "legendary staff") == {"items": [{"name": "The Bifrost", "id": 19672}]}
     assert await find_item(ctx, "Legendary Relic") == {"items": [{"name": "Legendary Relic", "id": 101582}]}
     bifrost = await find_item(ctx, "the bifrost")
     assert bifrost["items"][0] == {"name": "The Bifrost", "id": 19672}  # exact name first
