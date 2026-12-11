@@ -30,7 +30,7 @@ MIN_INTERVAL = 1.0
 ASK_BATCH = 10  # ids per semantic query; the wiki refuses about 20 or more as too large
 ASK_LIMIT = 500  # results per request
 MAX_HINT_CHARS = 300
-LEGENDARY_KINDS = ("Weapon", "Armor", "Trinket", "Back item")  # wiki equipment supertypes, without relics
+LEGENDARY_KINDS = ("Weapon", "Armor", "Trinket", "Back item", "Relic")  # wiki equipment supertypes
 HINT_PROPERTIES = ("Has collection hint", "Has game description")
 DEFAULT_PAUSE = 60  # seconds, when the wiki gives no Retry-After
 CACHE_TTL = 7 * 24 * 3600  # seconds, so wiki edits show up within a week
@@ -259,20 +259,19 @@ class WikiClient:
         return await self._per_id("achievement", ids, load)
 
     async def legendaries(self, on_fetch: Callable[[], None] | None = None) -> list[dict]:
-        """Return [{name, id, kind, type}] for current legendary weapons, armor, trinkets and back items. kind is
-        Weapon, Armor, Trinket or Back item, type such as Shield or Helm."""
+        """Return [{name, id, type}] for current legendary weapons, armor, trinkets, back items and relics. type is
+        such as Shield, Helm or Relic."""
 
         async def load():
             results = await self._ask(
                 f"[[Has item rarity::Legendary]][[Has equipment supertype::{_any(LEGENDARY_KINDS)}]]"
-                "[[Is historical::f]]|?Has game id|?Has equipment supertype|?Has item type",
+                "[[Is historical::f]]|?Has game id|?Has item type",
                 on_fetch,
             )
             return [
-                {"name": r["fulltext"], "id": p["Has game id"][0]}
-                | {"kind": p["Has equipment supertype"][0]["fulltext"], "type": (p["Has item type"] or [""])[0]}
+                {"name": r["fulltext"], "id": p["Has game id"][0], "type": (p["Has item type"] or [""])[0]}
                 for r in sorted(results, key=lambda r: r["fulltext"])
-                if (p := r["printouts"])["Has game id"] and p["Has equipment supertype"]
+                if (p := r["printouts"])["Has game id"]
             ]
 
         # _ask counts its own fetches.

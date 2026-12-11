@@ -8,7 +8,7 @@ import math
 from collections import Counter
 from collections.abc import Awaitable, Callable, Container
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import Any
 
 from pydantic_ai import RunContext, Tool, ToolReturn
 from pydantic_ai.capabilities import Capability
@@ -397,13 +397,6 @@ PLANNER_TOOLS: list[Tool[Deps]] = []
 
 
 @tool(into=PLANNER_TOOLS)
-async def list_legendaries(ctx: RunContext[Deps], kind: Literal["Weapon", "Armor", "Trinket", "Back item"]) -> dict:
-    """List the current legendary items of a kind with their type, such as Shield or Helm, and id."""
-    found = await ctx.deps.wiki.legendaries(wiki_counter(ctx.deps))
-    return {"legendaries": [{"name": x["name"], "type": x["type"], "id": x["id"]} for x in found if x["kind"] == kind]}
-
-
-@tool(into=PLANNER_TOOLS)
 async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict | ToolReturn:
     """Plan what the player still needs to make an item, usually a legendary, worked out from the account, with
     costs. Call it again to check progress. The player sees the plan as a widget.
@@ -638,8 +631,7 @@ async def plan_legendary(ctx: RunContext[Deps], item_id: int, name: str) -> dict
 INSTRUCTIONS = """\
 To plan a legendary or check progress on one:
 
-1. Call plan_legendary with the item id and name. If no tool result gave the id, find the item with \
-list_legendaries, such as Aurene's Scale for "Aurene's shield". Use the wiki only for items it doesn't list.
+1. Call plan_legendary with the item id and name. If no tool result gave the id, find the item with find_item.
 2. The player sees the plan above your answer, with every step, its cost and the totals. Don't repeat the steps, \
 costs or totals, and don't write a list or table of them.
 3. Write only a short "What to do next" section: the few steps to work on first, such as the cheapest missing parts \

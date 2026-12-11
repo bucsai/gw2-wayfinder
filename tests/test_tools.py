@@ -10,7 +10,7 @@ from app.cache import Cache
 from app.gw2 import BASE_URL, GW2Client
 from app.tools import after_fees
 from app.tools.account import character_details, trading_post_orders, wizards_vault
-from app.tools.public import get_prices, get_recipes, get_skills, get_specializations, wiki_page
+from app.tools.public import find_item, get_prices, get_recipes, get_skills, get_specializations, wiki_page
 
 ITEMS = [{"id": 1, "name": "Mystic Coin"}, {"id": 2, "name": "Glob of Ectoplasm"}]
 
@@ -233,3 +233,44 @@ async def test_wiki_page_reads_long_pages_in_parts_at_line_breaks():
     last = await wiki_page(ctx, "Long", 7500)
     assert last["text"] == ("a" * 2499 + "\n") * 2
     assert "error" in await wiki_page(ctx, "Nope")
+
+
+class FindWiki:
+    def __init__(self):
+        self.searched = []
+
+    async def legendaries(self, on_fetch=None):
+        return [
+            {"name": "Aurene's Scale", "id": 96028, "type": "Shield"},
+            {"name": "Legendary Relic", "id": 101582, "type": "Relic"},
+            {"name": "The Bifrost", "id": 19672, "type": "Staff"},
+            {"name": "The Bifrost Shield", "id": 1, "type": "Shield"},
+        ]
+
+    async def search(self, query, on_fetch=None):
+        self.searched.append(query)
+        return [{"title": "Mystic Coin", "snippet": ""}, {"title": "Mystic Forge", "snippet": ""}]
+
+    async def item_ids(self, titles, on_fetch=None):
+        return {"Mystic Coin": 19976} if "Mystic Coin" in titles else {}
+
+
+def find_ctx(wiki) -> Any:
+    session = SimpleNamespace(wiki_fetches=0)
+    return SimpleNamespace(deps=SimpleNamespace(wiki=wiki, session=session, wiki_fetches=0))
+
+
+async def test_find_item_matches_legendaries_by_name_and_type():
+    wiki = FindWiki()
+    ctx = find_ctx(wiki)
+    assert await find_item(ctx, "aurene's shield") == {"items": [{"name": "Aurene's Scale", "id": 96028}]}
+    assert await find_item(ctx, "Legendary Relic") == {"items": [{"name": "Legendary Relic", "id": 101582}]}
+    bifrost = await find_item(ctx, "the bifrost")
+    assert bifrost["items"][0] == {"name": "The Bifrost", "id": 19672}  # exact name first
+    assert wiki.searched == []
+
+
+async def test_find_item_searches_the_wiki_for_other_items():
+    wiki = FindWiki()
+    assert await find_item(find_ctx(wiki), "mystic coin") == {"items": [{"name": "Mystic Coin", "id": 19976}]}
+    assert wiki.searched == ["mystic coin"]

@@ -20,6 +20,7 @@ WIKI_FETCHES_PER_RUN = 3
 WIKI_FETCHES_PER_SESSION = 100
 WIKI_FETCHES_PER_BATCH_CALL = 40  # for tools that look up many items with batched wiki queries
 WIKI_PAGE_CHARS = 8000  # page text per wiki_page call
+WIKI_FETCHES_PER_FIND = 4  # find_item: legendaries, search, suggested spelling, ids
 
 
 class WikiLimitReached(Exception):
